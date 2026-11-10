@@ -110,6 +110,21 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
       patternPayRate,
     });
 
+    // Auto-fill bh_pay_rate from site's shift-pattern when bh_hours is set but bh_pay_rate not provided.
+    // bh_pay_rate = pay_rate × (bank_hol_pay_mult - 1), so double-time (mult=2) gives 1× pay_rate as premium.
+    let resolvedBhPayRate = bh_pay_rate || null;
+    if (parseFloat(bh_hours) > 0 && !bh_pay_rate && resolvedPayRate != null) {
+      const { data: pattern } = await supabase
+        .from('shift_patterns')
+        .select('bank_hol_pay_mult')
+        .eq('site_id', site_id)
+        .eq('company_id', req.user.company_id)
+        .limit(1)
+        .maybeSingle();
+      const mult = parseFloat(pattern?.bank_hol_pay_mult) || 2;
+      resolvedBhPayRate = parseFloat((Number(resolvedPayRate) * (mult - 1)).toFixed(2));
+    }
+
     const { data, error } = await supabase
       .from('shifts')
       .insert({
@@ -120,7 +135,7 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
         notes,
         shift_type: shift_type || 'regular',
         bh_hours: bh_hours || 0,
-        bh_pay_rate: bh_pay_rate || null,
+        bh_pay_rate: resolvedBhPayRate,
         bh_charge_rate: bh_charge_rate || null,
       })
       .select()
@@ -139,11 +154,18 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
     const allowed = ['site_id', 'officer_id', 'start_time', 'end_time', 'status', 'pay_rate', 'charge_rate', 'notes', 'checked_in_at', 'checked_out_at', 'shift_type', 'bh_hours', 'bh_pay_rate', 'bh_charge_rate', 'roster_locked'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
 
-    // Auto-resolve pay_rate when officer_id is being assigned or changed
-    if ('officer_id' in updates && updates.officer_id) {
+    // Fetch existing shift when officer/site may be changing, pay_rate may need filling,
+    // or bh_pay_rate needs auto-calculating from the site's shift pattern.
+    const settingBhHours = 'bh_hours' in updates && parseFloat(updates.bh_hours) > 0 &&
+                           (!('bh_pay_rate' in updates) || updates.bh_pay_rate == null);
+    const needsExisting  = ('officer_id' in updates) || ('site_id' in updates) ||
+                           ('pay_rate' in updates && updates.pay_rate == null) ||
+                           settingBhHours;
+
+    if (needsExisting) {
       const { data: existing, error: fetchErr } = await supabase
         .from('shifts')
-        .select('site_id, start_time, roster_locked')
+        .select('site_id, start_time, roster_locked, officer_id, pay_rate')
         .eq('id', req.params.id)
         .eq('company_id', req.user.company_id)
         .single();
@@ -151,20 +173,49 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
       if (!existing) return res.status(404).json({ error: 'Shift not found' });
 
       if (!existing.roster_locked) {
-        const { rate } = await resolvePayRate({
-          companyId: req.user.company_id,
-          officerId: updates.officer_id,
-          siteId: updates.site_id || existing.site_id,
-          shiftStart: updates.start_time || existing.start_time,
-        });
-        if (rate !== null) {
-          // Officer has a known rate — use it regardless of what the client sent
-          updates.pay_rate = rate;
-        } else if (!('pay_rate' in req.body)) {
-          // No officer rate and manager didn't type one — preserve the existing DB value
-          delete updates.pay_rate;
+        const effectiveOfficerId = updates.officer_id ?? existing.officer_id;
+        const effectiveSiteId    = updates.site_id    ?? existing.site_id;
+
+        const officerChanged = 'officer_id' in updates && updates.officer_id !== existing.officer_id;
+        const siteChanged    = 'site_id'    in updates && updates.site_id    !== existing.site_id;
+        // pay_rate that would persist if we do nothing — null means the shift has no rate
+        const pendingPayRate = ('pay_rate' in updates) ? updates.pay_rate : existing.pay_rate;
+        const payRateMissing = pendingPayRate == null;
+
+        // Re-resolve when officer or site genuinely changes, or when the shift has no pay_rate at all
+        if ((officerChanged || siteChanged || payRateMissing) && effectiveOfficerId) {
+          const { rate } = await resolvePayRate({
+            companyId: req.user.company_id,
+            officerId: effectiveOfficerId,
+            siteId:    effectiveSiteId,
+            shiftStart: updates.start_time || existing.start_time,
+          });
+          if (rate !== null) {
+            // Known rate — use it; this is authoritative for officer/site changes
+            updates.pay_rate = rate;
+          } else if (!('pay_rate' in req.body)) {
+            // No rate found and manager didn't type one — preserve existing DB value
+            delete updates.pay_rate;
+          }
+          // else: no rate in officer_rates but manager explicitly typed a value — keep it
         }
-        // else: no officer rate but manager typed one manually — keep their value
+
+        // Auto-fill bh_pay_rate = pay_rate × (bank_hol_pay_mult - 1) when bh_hours is set
+        // and bh_pay_rate was not provided. Double-time (mult=2) gives 1× pay_rate as premium.
+        if (settingBhHours) {
+          const effectivePayRate = updates.pay_rate ?? existing.pay_rate;
+          if (effectivePayRate != null) {
+            const { data: pattern } = await supabase
+              .from('shift_patterns')
+              .select('bank_hol_pay_mult')
+              .eq('site_id', effectiveSiteId)
+              .eq('company_id', req.user.company_id)
+              .limit(1)
+              .maybeSingle();
+            const mult = parseFloat(pattern?.bank_hol_pay_mult) || 2;
+            updates.bh_pay_rate = parseFloat((Number(effectivePayRate) * (mult - 1)).toFixed(2));
+          }
+        }
       }
     }
 

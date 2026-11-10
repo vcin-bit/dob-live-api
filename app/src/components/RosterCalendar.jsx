@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 import { PlusIcon } from '@heroicons/react/24/outline';
 
@@ -650,10 +650,18 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
   const isManager = ['COMPANY','OPS_MANAGER','SUPER_ADMIN'].includes(user?.role);
   const visibleOfficers = siteId ? officers : (allOfficers || officers);
 
-  // Auto-populate pay rate from officer_rates when officer or site changes
+  // Track the officer and site the shift had when the modal opened.
+  // Used below to distinguish "user changed something" from "modal just mounted".
+  const initialOfficerRef = useRef(shift?.officer_id ?? null);
+  const initialSiteRef    = useRef(shift?.site_id    ?? null);
+
+  // Auto-populate pay rate from officer_rates when officer or site changes.
+  // Guard: for existing shifts, skip on mount — the saved pay_rate is authoritative.
+  // Only re-populate when the user actually picks a different officer or site.
   useEffect(() => {
     if (!form.officer_id) return;
-    const siteRate = rates.find(r => r.officer_id === form.officer_id && r.site_id === form.site_id);
+    if (isExisting && form.officer_id === initialOfficerRef.current && form.site_id === initialSiteRef.current) return;
+    const siteRate    = rates.find(r => r.officer_id === form.officer_id && r.site_id === form.site_id);
     const defaultRate = rates.find(r => r.officer_id === form.officer_id && !r.site_id);
     const rate = siteRate || defaultRate;
     if (rate) f('pay_rate', parseFloat(rate.hourly_rate || rate.pay_rate || 0));
