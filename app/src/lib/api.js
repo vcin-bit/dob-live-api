@@ -564,9 +564,11 @@ export const api = {
 
   // Finance (FD / SUPER_ADMIN only)
   finance: {
-    summary:  (params = {}) => request(`/api/finance/summary?${new URLSearchParams(params)}`),
-    payLines: (params = {}) => request(`/api/finance/pay-lines?${new URLSearchParams(params)}`),
-    variances:(params = {}) => request(`/api/finance/variances?${new URLSearchParams(params)}`),
+    summary:          (params = {}) => request(`/api/finance/summary?${new URLSearchParams(params)}`),
+    payLines:         (params = {}) => request(`/api/finance/pay-lines?${new URLSearchParams(params)}`),
+    variances:        (params = {}) => request(`/api/finance/variances?${new URLSearchParams(params)}`),
+    selfBillInvoices: (params = {}) => request(`/api/finance/self-bill-invoices?${new URLSearchParams(params)}`),
+    cancelInvoice:    (id, data)    => request(`/api/finance/self-bill-invoices/${id}/cancel`, { method: 'POST', body: JSON.stringify(data) }),
   },
 };
 

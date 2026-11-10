@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { sendEmail } = require('../services/notifications');
 
 // Service role key bypasses RLS — every query must filter by company_id.
 const fdOnly = requireRole('SUPER_ADMIN', 'FD');
@@ -199,6 +200,52 @@ router.get('/self-bill-invoices', authenticate, fdOnly, async (req, res, next) =
     if (error) throw error;
 
     res.json({ data });
+  } catch (err) { next(err); }
+});
+
+// POST /api/finance/self-bill-invoices/:id/cancel
+router.post('/self-bill-invoices/:id/cancel', authenticate, fdOnly, async (req, res, next) => {
+  try {
+    const { reason, replaced_by } = req.body;
+
+    const { data: invoice, error: fetchErr } = await supabase
+      .from('self_bill_invoices')
+      .select('id, invoice_number, status, sent_cc')
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id)
+      .maybeSingle();
+    if (fetchErr) throw fetchErr;
+    if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
+    if (invoice.status === 'cancelled') return res.status(409).json({ error: 'Invoice is already cancelled' });
+
+    const { error: updateErr } = await supabase
+      .from('self_bill_invoices')
+      .update({
+        status:            'cancelled',
+        cancelled_at:      new Date().toISOString(),
+        cancelled_reason:  reason  || null,
+        replaced_by:       replaced_by || null,
+      })
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id);
+    if (updateErr) throw updateErr;
+
+    if (invoice.sent_cc) {
+      const fromEmail = process.env.RS_INSPECTION_FROM_EMAIL || 'reports@risksecured.co.uk';
+      await sendEmail({
+        to:   invoice.sent_cc,
+        from: { email: fromEmail, name: 'DOB Live' },
+        subject: `Invoice ${invoice.invoice_number} has been cancelled`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#374151;">
+          <p>Hi,</p>
+          <p>Invoice <strong>${invoice.invoice_number}</strong> has been cancelled and replaced. Please disregard it.</p>
+          ${reason ? `<p style="color:#6b7280;">Reason: ${reason}</p>` : ''}
+          <p>A replacement invoice will be issued separately. If you have any questions please contact accounts.</p>
+        </div>`,
+      }).catch(e => console.error('[Invoice cancel] Email failed:', e.message));
+    }
+
+    res.json({ success: true });
   } catch (err) { next(err); }
 });
 

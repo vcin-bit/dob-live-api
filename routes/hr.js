@@ -240,6 +240,26 @@ router.post('/invoice', authenticate, async (req, res, next) => {
     }
     const siteMap = new Map(dbShifts.map(s => [s.id, s.site?.name ?? '—']));
 
+    // 1b. Double-billing check: reject if any shift is already on an ISSUED invoice.
+    //     Shifts on a CANCELLED invoice are free to re-invoice.
+    const { data: blockers, error: blockErr } = await supabase
+      .from('self_bill_invoices')
+      .select('invoice_number, shift_ids')
+      .eq('company_id', officer.company_id)
+      .eq('status', 'issued')
+      .filter('shift_ids', 'ov', `{${shift_ids.join(',')}}`);
+    if (blockErr) throw blockErr;
+
+    if (blockers && blockers.length > 0) {
+      const labels = blockers.map(inv => {
+        const overlap = shift_ids.filter(id => (inv.shift_ids || []).includes(id));
+        return `${inv.invoice_number} (${overlap.length} shift${overlap.length > 1 ? 's' : ''})`;
+      });
+      return res.status(409).json({
+        error: `Some of these shifts are already on an issued invoice: ${labels.join(', ')}. Cancel that invoice first before re-invoicing.`,
+      });
+    }
+
     // 2. Fetch authoritative pay figures from shift_pay_lines.
     //    payable_hours = COALESCE(adjusted_hours, rostered_hours) — pay follows the roster.
     const { data: payLines, error: payErr } = await supabase

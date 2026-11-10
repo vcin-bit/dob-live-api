@@ -4,6 +4,11 @@ import { api } from '../lib/api';
 const NAVY = '#14233F';
 const RED  = '#C8102E';
 
+function fmtDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 function fmtMoney(n) {
   if (n === null || n === undefined) return '—';
   const abs = Math.abs(n);
@@ -328,6 +333,123 @@ function VariancesPanel({ data, loading, error }) {
   );
 }
 
+// ── Panel 5: Self-bill invoices ───────────────────────────────────────────────
+
+function InvoicesPanel({ data, loading, error, onCancelled }) {
+  const [cancellingId, setCancellingId] = React.useState(null);
+  const [cancelReason, setCancelReason] = React.useState('');
+  const [cancelling,   setCancelling]   = React.useState(false);
+  const [cancelError,  setCancelError]  = React.useState(null);
+
+  async function handleCancel(inv) {
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await api.finance.cancelInvoice(inv.id, { reason: cancelReason || undefined });
+      setCancellingId(null);
+      setCancelReason('');
+      onCancelled();
+    } catch (e) {
+      setCancelError(e.message);
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  return (
+    <Panel title="Self-Bill Invoices">
+      {loading && <PanelLoading />}
+      {error   && <PanelError message={error} />}
+      {!loading && !error && data && (() => {
+        const { items } = data;
+        if (!items.length) return (
+          <div style={{ padding: '1.5rem', color: '#6b7280', fontSize: '0.875rem' }}>No invoices for this period.</div>
+        );
+        return (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <Th>Invoice</Th>
+                  <Th>Officer</Th>
+                  <Th>Period</Th>
+                  <Th align="right">Hours</Th>
+                  <Th align="right">Amount</Th>
+                  <Th>Status</Th>
+                  <Th></Th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map(inv => {
+                  const cancelled   = inv.status === 'cancelled';
+                  const officerName = inv.officer ? `${inv.officer.first_name} ${inv.officer.last_name}` : '—';
+                  const isCancelling = cancellingId === inv.id;
+                  return (
+                    <React.Fragment key={inv.id}>
+                      <tr style={{ opacity: cancelled ? 0.45 : 1 }}>
+                        <Td mono>{inv.invoice_number}</Td>
+                        <Td>{officerName}</Td>
+                        <Td muted={!inv.period_start}>
+                          {inv.period_start ? `${fmtDate(inv.period_start)} – ${fmtDate(inv.period_end)}` : '—'}
+                        </Td>
+                        <Td align="right" mono>{inv.total_hours != null ? Number(inv.total_hours).toFixed(2) : '—'}</Td>
+                        <Td align="right" mono>{fmtMoney(inv.total_amount)}</Td>
+                        <Td>
+                          {cancelled
+                            ? <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: '#6b7280', background: '#f3f4f6', padding: '0.1875rem 0.5rem', borderRadius: '4px' }}>CANCELLED</span>
+                            : <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: '#065f46', background: '#d1fae5', padding: '0.1875rem 0.5rem', borderRadius: '4px' }}>ISSUED</span>
+                          }
+                        </Td>
+                        <Td>
+                          {!cancelled && (
+                            <button
+                              onClick={() => { setCancellingId(isCancelling ? null : inv.id); setCancelReason(''); setCancelError(null); }}
+                              className="btn btn-ghost btn-sm"
+                              style={{ color: RED, fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                            >
+                              {isCancelling ? 'Close' : 'Cancel invoice'}
+                            </button>
+                          )}
+                          {cancelled && inv.cancelled_reason && (
+                            <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{inv.cancelled_reason}</span>
+                          )}
+                        </Td>
+                      </tr>
+                      {isCancelling && (
+                        <tr>
+                          <td colSpan={7} style={{ padding: '0.75rem 0.875rem', background: '#fef2f2', borderBottom: '1px solid #f1f5f9' }}>
+                            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                              <input
+                                value={cancelReason}
+                                onChange={e => setCancelReason(e.target.value)}
+                                placeholder="Reason for cancellation (optional)"
+                                style={{ flex: '1 1 240px', padding: '0.375rem 0.625rem', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '0.875rem' }}
+                              />
+                              <button
+                                onClick={() => handleCancel(inv)}
+                                disabled={cancelling}
+                                className="btn btn-sm"
+                                style={{ background: RED, color: '#fff', border: `1px solid ${RED}` }}
+                              >
+                                {cancelling ? 'Cancelling…' : 'Confirm cancel'}
+                              </button>
+                              {cancelError && <span style={{ color: RED, fontSize: '0.8125rem' }}>{cancelError}</span>}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()}
+    </Panel>
+  );
+}
+
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 export function FinanceScreen({ user }) {
@@ -363,6 +485,18 @@ export function FinanceScreen({ user }) {
   const [variancesLoading, setVariancesLoading] = useState(true);
   const [variancesError,   setVariancesError]   = useState(null);
 
+  const [invoices,        setInvoices]        = useState(null);
+  const [invoicesLoading, setInvoicesLoading] = useState(true);
+  const [invoicesError,   setInvoicesError]   = useState(null);
+
+  function loadInvoices() {
+    setInvoicesLoading(true); setInvoicesError(null);
+    api.finance.selfBillInvoices({ from, to })
+      .then(r => setInvoices({ items: r.data || [] }))
+      .catch(e => setInvoicesError(e.message))
+      .finally(() => setInvoicesLoading(false));
+  }
+
   useEffect(() => {
     setSummary(null);   setSummaryLoading(true);   setSummaryError(null);
     api.finance.summary({ from, to })
@@ -381,6 +515,9 @@ export function FinanceScreen({ user }) {
       .then(r => setVariances({ items: r.data, truncated: r.truncated || false }))
       .catch(e => setVariancesError(e.message))
       .finally(() => setVariancesLoading(false));
+
+    setInvoices(null);
+    loadInvoices();
   }, [from, to]);
 
   return (
@@ -398,6 +535,7 @@ export function FinanceScreen({ user }) {
         <SiteMarginPanel data={summary}  loading={summaryLoading}   error={summaryError} />
         <OfficerHoursPanel data={payLines} loading={payLinesLoading} error={payLinesError} />
         <VariancesPanel data={variances} loading={variancesLoading} error={variancesError} />
+        <InvoicesPanel data={invoices} loading={invoicesLoading} error={invoicesError} onCancelled={loadInvoices} />
       </div>
     </div>
   );
