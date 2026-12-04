@@ -25,6 +25,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   const [session, setSession] = useState(null);
   const [completedCps, setCompletedCps] = useState([]);
   const [currentPos, setCurrentPos] = useState(null);
+  const [gpsError, setGpsError] = useState(null);
   const [showReport, setShowReport] = useState(false);
   const [showOccurrence, setShowOccurrence] = useState(false);
   const [showCheckpointModal, setShowCheckpointModal] = useState(false);
@@ -85,12 +86,44 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
 
   // GPS watch
   useEffect(() => {
-    if (!navigator.geolocation) return;
-    watchRef.current = navigator.geolocation.watchPosition(pos => {
-      setCurrentPos({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
-    }, err => console.log('GPS error:', err.message), { enableHighAccuracy: true, maximumAge: 5000 });
-    return () => { if (watchRef.current) navigator.geolocation.clearWatch(watchRef.current); };
+    if (!navigator.geolocation) { setGpsError('unsupported'); return; }
+    function startWatch() {
+      if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current);
+      watchRef.current = navigator.geolocation.watchPosition(pos => {
+        setGpsError(null);
+        setCurrentPos({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+      }, err => {
+        console.log('GPS error:', err.message);
+        setGpsError(err.code === 1 ? 'denied' : 'unavailable');
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    }
+    startWatch();
+    // Phones stop the GPS watch when the screen locks or the app is backgrounded — restart it on return
+    const onVisible = () => { if (document.visibilityState === 'visible') startWatch(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current);
+    };
   }, []);
+
+  // Keep the screen awake during a patrol so the phone does not lock and stop GPS
+  useEffect(() => {
+    if (!patrolStarted || !navigator.wakeLock) return;
+    let lock = null;
+    let cancelled = false;
+    const acquire = () => navigator.wakeLock.request('screen')
+      .then(l => { if (cancelled) l.release().catch(() => {}); else lock = l; })
+      .catch(() => {});
+    acquire();
+    const onVisible = () => { if (document.visibilityState === 'visible') acquire(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      if (lock) lock.release().catch(() => {});
+    };
+  }, [patrolStarted]);
 
   // Update map marker when GPS changes
   useEffect(() => {
@@ -107,11 +140,15 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   }, [currentPos]);
 
   // GPS pings during patrol
-  const gpsCountRef = useRef(0);
+  // Save the first fix straight away, then one point every 10 seconds
+  const lastGpsPingRef = useRef({ sessionId: null, at: 0 });
   useEffect(() => {
     if (!session || !patrolStarted || !currentPos) return;
-    gpsCountRef.current++;
-    if (gpsCountRef.current % 10 === 0) api.patrols.gps(session.id, currentPos.lat, currentPos.lng).catch(() => {});
+    const last = lastGpsPingRef.current;
+    const now = Date.now();
+    if (last.sessionId === session.id && now - last.at < 10000) return;
+    lastGpsPingRef.current = { sessionId: session.id, at: now };
+    api.patrols.gps(session.id, currentPos.lat, currentPos.lng).catch(() => {});
   }, [currentPos, session, patrolStarted]);
 
   // Load route + session
@@ -164,6 +201,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
 
   async function startPatrol() {
     if (!site) return;
+    if (!currentPos && !window.confirm('No GPS location yet — your patrol route will NOT be recorded.\n\nCheck Location is switched on for this app in your phone settings.\n\nStart the patrol anyway?')) return;
     try {
       const res = await api.patrols.startSession(site.id, route?.id);
       setSession(res.data);
@@ -234,6 +272,20 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
           {patrolStarted && <div style={{background:'rgba(74,222,128,0.15)',border:'1px solid rgba(74,222,128,0.3)',borderRadius:'999px',padding:'3px 8px',fontSize:'10px',color:'#4ade80',fontWeight:700}}>● LIVE</div>}
         </div>
       </div>
+
+      {/* No-GPS warning */}
+      {gpsError && (
+        <div style={{background:'rgba(239,68,68,0.15)',borderBottom:'1px solid rgba(239,68,68,0.4)',padding:'10px 14px',flexShrink:0}}>
+          <div style={{fontSize:'13px',fontWeight:700,color:'#f87171'}}>⚠ NO GPS — patrol route is not being recorded</div>
+          <div style={{fontSize:'11px',color:'rgba(255,255,255,0.65)',marginTop:'3px',lineHeight:1.4}}>
+            {gpsError === 'denied'
+              ? 'Location is blocked for this app. Turn Location on for it in your phone settings, then come back to this screen.'
+              : gpsError === 'unsupported'
+                ? 'This phone or browser cannot share its location.'
+                : 'Cannot get a location fix. Check Location is switched on and move outside or near a window.'}
+          </div>
+        </div>
+      )}
 
       {/* Pre-patrol UI */}
       {!patrolStarted && (
