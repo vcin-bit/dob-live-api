@@ -46,9 +46,28 @@ router.post('/auth', async (req, res, next) => {
       { expiresIn: '12h' }
     );
 
-    res.json({ token, site: { id: site.id, name: site.name, client_name: site.client_name } });
+    const company = await portalCompany(site.company_id);
+    res.json({ token, site: { id: site.id, name: site.name, client_name: site.client_name }, company });
   } catch (err) { next(err); }
 });
+
+// The security provider's name and phone, shown as the portal's branding.
+async function portalCompany(companyId) {
+  if (!companyId) return null;
+  const { data } = await supabase.from('companies').select('name, phone').eq('id', companyId).maybeSingle();
+  return data ? { name: data.name, phone: data.phone || null } : null;
+}
+
+// Entries that are internal to the security provider and never shown to the client:
+// officer welfare checks, shift handovers, management visits, and the automatic
+// on-duty / off-duty / check-call records. Patrols have their own page.
+const PORTAL_HIDDEN_LOG_TYPES = ['WELFARE_CHECK', 'HANDOVER', 'MANAGEMENT_VISIT', 'PATROL'];
+const PORTAL_INTERNAL_FLAGS = ['shift_event', 'check_call', 'missed_check', 'duress', 'panic', 'checkpoint'];
+function isClientVisibleLog(l) {
+  if (PORTAL_HIDDEN_LOG_TYPES.includes(l.log_type)) return false;
+  const td = l.type_data || {};
+  return !PORTAL_INTERNAL_FLAGS.some(k => td[k]);
+}
 
 // ── GET /api/portal/summary ────────────────────────────────────────────────
 router.get('/summary', portalAuth, async (req, res, next) => {
@@ -95,6 +114,8 @@ router.get('/summary', portalAuth, async (req, res, next) => {
     const alarms = logs.filter(l => ['ALARM','FIRE_ALARM','EMERGENCY'].includes(l.log_type)).length;
     const cctvPatrols = logs.filter(l => l.log_type === 'CCTV_CHECK').length;
     const policeInvolved = logs.filter(l => l.type_data?.police_reported === true).length;
+    const generalOccurrences = logs.filter(l => l.log_type === 'GENERAL' && isClientVisibleLog(l)).length;
+    const company = await portalCompany(company_id);
     const totalOccurrences = incidents + vehicleReports + healthSafety + alarms;
     const footPatrols = patrols.length;
 
@@ -115,6 +136,8 @@ router.get('/summary', portalAuth, async (req, res, next) => {
         on_duty: onDuty,
         hours_delivered_7d: Math.round(hoursDelivered * 10) / 10,
         contracted_weekly: contractedWeekly,
+        occurrences_7d: generalOccurrences,
+        company,
       }
     });
   } catch (err) { next(err); }
@@ -126,14 +149,65 @@ router.get('/logs', portalAuth, async (req, res, next) => {
     const { site_id } = req.portalSession;
     const { limit = 50, offset = 0, log_type } = req.query;
     let q = supabase.from('occurrence_logs')
-      .select('id, log_type, title, description, occurred_at, client_reportable, review_status, officer:users!occurrence_logs_officer_id_fkey(first_name, last_name)')
+      .select('id, log_type, title, description, occurred_at, client_reportable, review_status, type_data, officer:users!occurrence_logs_officer_id_fkey(first_name, last_name)')
       .eq('site_id', site_id)
+      .not('log_type', 'in', `(${PORTAL_HIDDEN_LOG_TYPES.join(',')})`)
+      .is('type_data->>shift_event', null)
       .order('occurred_at', { ascending: false })
-      .range(offset, offset + limit - 1);
+      .range(Number(offset), Number(offset) + Number(limit) - 1);
     if (log_type) q = q.eq('log_type', log_type);
     const { data, error } = await q;
     if (error) throw error;
-    res.json({ data });
+    // type_data is only read to filter; it is not sent to the client.
+    res.json({ data: (data || []).filter(isClientVisibleLog).map(({ type_data, ...l }) => l) });
+  } catch (err) { next(err); }
+});
+
+// ── GET /api/portal/patrols ────────────────────────────────────────────────
+// Completed patrols for the site with their GPS route, for the coverage map.
+// Query params: from, to (ISO dates) — defaults to the last 7 days.
+router.get('/patrols', portalAuth, async (req, res, next) => {
+  try {
+    const { site_id } = req.portalSession;
+    const to = req.query.to ? new Date(req.query.to) : new Date();
+    const from = req.query.from ? new Date(req.query.from) : new Date(to.getTime() - 7 * 86400000);
+    if (isNaN(from) || isNaN(to)) return res.status(400).json({ error: 'Invalid date range' });
+
+    const { data, error } = await supabase
+      .from('patrol_sessions')
+      .select('id, started_at, ended_at, gps_trail, checkpoints_completed, officer:users(first_name, last_name)')
+      .eq('site_id', site_id)
+      .eq('status', 'completed')
+      .gte('started_at', from.toISOString())
+      .lte('started_at', to.toISOString())
+      .order('started_at', { ascending: false })
+      .limit(500);
+    if (error) throw error;
+
+    // Keep the response small: fewer points per route when there are many patrols.
+    const MAX_POINTS = (data || []).length > 120 ? 60 : 150;
+    const patrols = (data || []).map(p => {
+      const pts = (Array.isArray(p.gps_trail) ? p.gps_trail : [])
+        .filter(t => typeof t?.lat === 'number' && typeof t?.lng === 'number')
+        .map(t => [Number(t.lat.toFixed(6)), Number(t.lng.toFixed(6))]);
+      const step = Math.max(1, Math.ceil(pts.length / MAX_POINTS));
+      const route = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+      const checkpoints = (Array.isArray(p.checkpoints_completed) ? p.checkpoints_completed : [])
+        .filter(c => typeof c?.lat === 'number' && typeof c?.lng === 'number')
+        .map(c => ({ name: (c.checkpoint_name || c.name || '').trim() || null, lat: c.lat, lng: c.lng }));
+      return {
+        id: p.id,
+        started_at: p.started_at,
+        ended_at: p.ended_at,
+        duration_min: p.ended_at ? Math.max(0, Math.round((new Date(p.ended_at) - new Date(p.started_at)) / 60000)) : null,
+        officer: p.officer ? `${p.officer.first_name || ''} ${p.officer.last_name || ''}`.trim() : null,
+        // Two or three points is only a start and end fix, not a walked route.
+        route: route.length >= 5 ? route : [],
+        checkpoints,
+      };
+    });
+
+    res.json({ data: patrols });
   } catch (err) { next(err); }
 });
 
@@ -239,11 +313,11 @@ router.get('/sites', async (req, res, next) => {
   try {
     const { data, error } = await supabase
       .from('sites')
-      .select('id, name, client_name')
+      .select('id, name, client_name, company:companies(name)')
       .eq('client_portal_enabled', true)
       .order('name');
     if (error) throw error;
-    res.json({ data });
+    res.json({ data: (data || []).map(({ company, ...s }) => ({ ...s, provider: company?.name || null })) });
   } catch (err) { next(err); }
 });
 

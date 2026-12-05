@@ -15,8 +15,8 @@ function PortalApp() {
     try { return JSON.parse(sessionStorage.getItem('portal_session')); } catch { return null; }
   });
 
-  function login(token, site) {
-    const s = { token, site };
+  function login(token, site, company) {
+    const s = { token, site, company };
     sessionStorage.setItem('portal_session', JSON.stringify(s));
     setSession(s);
   }
@@ -30,7 +30,110 @@ function PortalApp() {
   return <PortalDashboard session={session} onLogout={logout} />;
 }
 
+// ── Portal look and feel ─────────────────────────────────────────────────────
+const RSP = { ink:'#14171C', red:'#C8102E', text:'#1B1F24', muted:'#5B6470', line:'#E3E6EA', ground:'#F4F5F7' };
+const RSP_HEAD = "Oswald, 'Arial Narrow', Arial, sans-serif";
+
+const RSP_CSS = `
+.rsp{--blue:#C8102E;--blue-light:#FCE8EB;--navy:#14171C;--bg:#F4F5F7;--border:#E3E6EA;--border-strong:#C9CED6;--text:#1B1F24;--text-1:#1B1F24;--text-2:#5B6470;--text-3:#6B7480;--font:Inter,-apple-system,'Segoe UI',Arial,sans-serif;font-family:var(--font);color:#1B1F24;background:#F4F5F7;min-height:100vh}
+.rsp .btn-primary:hover:not(:disabled){background:#A50D26;border-color:#A50D26}
+.rsp .section-title{font-size:1rem}
+.rsp-shell{display:flex;min-height:100vh;align-items:stretch}
+.rsp-side{width:248px;flex-shrink:0;background:#14171C;color:#C9CED6;padding:28px 20px;display:flex;flex-direction:column;gap:28px}
+.rsp-navgroups{display:flex;flex-direction:column;gap:24px;flex:1}
+.rsp-navlabel{font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#9AA3AF;padding:0 12px 6px}
+.rsp-navbtn{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:11px 12px;border-radius:6px;border:none;background:none;color:#C9CED6;font:500 14px Inter,-apple-system,'Segoe UI',Arial,sans-serif;cursor:pointer}
+.rsp-navbtn:hover{color:#fff;background:#1F242B}
+.rsp-navbtn.active{background:#C8102E;color:#fff;font-weight:600}
+.rsp-menubtn{display:none;min-height:44px;padding:0 14px;background:none;border:1px solid #3A424D;border-radius:6px;color:#fff;font:600 14px Inter,Arial,sans-serif;cursor:pointer}
+.rsp-main{flex:1;min-width:0;padding:32px 40px 48px;display:flex;flex-direction:column;gap:24px}
+.rsp-panel{background:#fff;border:1px solid #E3E6EA;border-radius:8px}
+.rsp-panelhead{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #E3E6EA}
+.rsp-panelhead h2{font-size:16px;font-weight:600}
+.rsp-link{background:none;border:none;color:#C8102E;font:600 14px Inter,Arial,sans-serif;cursor:pointer;padding:0}
+.rsp-link:hover{text-decoration:underline}
+.rsp-table{width:100%;border-collapse:collapse;font-size:14px}
+.rsp-table th{text-align:left;padding:12px 16px;font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#5B6470;white-space:nowrap}
+.rsp-table td{padding:14px 16px;border-top:1px solid #EEF0F2;vertical-align:top}
+.rsp-table tr.rsp-click{cursor:pointer}
+.rsp-table tr.rsp-click:hover td{background:#FAFAFB}
+.rsp-table tr.rsp-selected td{background:#FDF3F4}
+.rsp-chip{min-height:40px;padding:0 16px;background:#fff;color:#1B1F24;border:1px solid #C9CED6;border-radius:6px;font:500 14px Inter,Arial,sans-serif;cursor:pointer}
+.rsp-chip.active{background:#14171C;border-color:#14171C;color:#fff;font-weight:600}
+.rsp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
+.rsp-tile{background:#fff;border:1px solid #E3E6EA;border-radius:8px;padding:20px 24px}
+.rsp-tile-n{font-family:Oswald,'Arial Narrow',Arial,sans-serif;font-weight:600;font-size:40px;line-height:1}
+.rsp-tile-l{font-size:14px;color:#5B6470;margin-top:8px}
+.rsp-cols{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+@media (max-width:860px){
+  .rsp-shell{flex-direction:column}
+  .rsp-side{width:100%;padding:16px;gap:12px}
+  .rsp-brandrow{display:flex;align-items:center;justify-content:space-between}
+  .rsp-menubtn{display:inline-flex;align-items:center}
+  .rsp-navgroups{display:none}
+  .rsp-navgroups.open{display:flex}
+  .rsp-sidefoot{display:none}
+  .rsp-main{padding:20px 16px 40px}
+}
+`;
+
+function usePortalAssets() {
+  useEffect(() => {
+    if (!document.getElementById('rsp-fonts')) {
+      const link = document.createElement('link'); link.id = 'rsp-fonts'; link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap';
+      document.head.appendChild(link);
+    }
+    if (!document.getElementById('rsp-css')) {
+      const style = document.createElement('style'); style.id = 'rsp-css'; style.textContent = RSP_CSS;
+      document.head.appendChild(style);
+    }
+  }, []);
+}
+
+// The security provider's name as a wordmark: first word in red, the rest in white.
+function PortalWordmark({ name, size = 24, onDark = true }) {
+  const clean = (name || '').replace(/\b(ltd|limited|plc|llp)\.?$/i, '').trim();
+  if (!clean) {
+    return <div style={{fontFamily:RSP_HEAD,fontWeight:700,fontSize:size,letterSpacing:'0.04em',color:onDark?'#fff':RSP.ink,textTransform:'uppercase'}}>Client Portal</div>;
+  }
+  const [first, ...rest] = clean.split(/\s+/);
+  return (
+    <div style={{fontFamily:RSP_HEAD,fontWeight:700,fontSize:size,letterSpacing:'0.04em',color:onDark?'#fff':RSP.ink,textTransform:'uppercase',lineHeight:1.1}}>
+      <span style={{color:onDark?'#E8384F':RSP.red}}>{first}</span>{rest.length ? ' ' + rest.join(' ') : ''}
+    </div>
+  );
+}
+
+const PORTAL_LOG_LABELS = { INCIDENT:'Incident', ALARM:'Alarm', FIRE_ALARM:'Fire alarm', EMERGENCY:'Emergency', GENERAL:'Occurrence', VISITOR:'Visitor', VEHICLE_CHECK:'Vehicle', HEALTH_SAFETY:'Health & safety', MAINTENANCE:'Maintenance', ACCESS_CONTROL:'Access', CCTV_CHECK:'CCTV check', CCTV_PATROL:'CCTV check', MEDICAL:'Medical' };
+const PORTAL_LOG_URGENT = ['INCIDENT','ALARM','FIRE_ALARM','EMERGENCY','MEDICAL'];
+
+function PortalLogBadge({ type }) {
+  const urgent = PORTAL_LOG_URGENT.includes(type);
+  return (
+    <span style={{display:'inline-block',padding:'3px 10px',borderRadius:'4px',background:urgent?'#FCE8EB':'#EEF0F2',color:urgent?'#9B0C23':'#3A424D',fontSize:'12px',fontWeight:600,whiteSpace:'nowrap'}}>
+      {PORTAL_LOG_LABELS[type] || String(type || '').replace(/_/g,' ').toLowerCase().replace(/^./, c => c.toUpperCase())}
+    </span>
+  );
+}
+
+function portalDay(iso) {
+  const tz = { timeZone:'Europe/London' };
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('en-CA', tz);
+  const today = new Date().toLocaleDateString('en-CA', tz);
+  const yesterday = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', tz);
+  if (day === today) return 'Today';
+  if (day === yesterday) return 'Yesterday';
+  return d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', ...tz });
+}
+function portalTime(iso) {
+  return iso ? new Date(iso).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit', timeZone:'Europe/London' }) : '—';
+}
+function londonDate(d) { return d.toLocaleDateString('en-CA', { timeZone:'Europe/London' }); }
+
 function PortalLogin({ onLogin }) {
+  usePortalAssets();
   const [sites, setSites] = useState([]);
   const [siteId, setSiteId] = useState('');
   const [pin, setPin] = useState('');
@@ -41,13 +144,17 @@ function PortalLogin({ onLogin }) {
     api.portal.sites().then(r => setSites(r.data || [])).catch(() => {});
   }, []);
 
+  // Show the provider's name when every listed site belongs to the same provider.
+  const providers = [...new Set(sites.map(s => s.provider).filter(Boolean))];
+  const provider = providers.length === 1 ? providers[0] : null;
+
   async function submit(e) {
     e.preventDefault();
     if (!siteId || !pin) { setError('Select a site and enter your PIN'); return; }
     setLoading(true); setError(null);
     try {
       const r = await api.portal.auth(siteId, pin);
-      onLogin(r.token, r.site);
+      onLogin(r.token, r.site, r.company || null);
     } catch (err) {
       setError('Incorrect PIN or access not enabled for this site');
     } finally {
@@ -56,47 +163,56 @@ function PortalLogin({ onLogin }) {
   }
 
   return (
-    <div style={{minHeight:'100vh',background:'#f9fafb',display:'flex',alignItems:'center',justifyContent:'center',padding:'1rem'}}>
-      <div style={{width:'100%',maxWidth:'380px'}}>
-        <div style={{textAlign:'center',marginBottom:'2rem'}}>
-          <div style={{fontSize:'1.75rem',fontWeight:700,letterSpacing:'-0.02em'}}>
-            <span style={{color:'#1a52a8'}}>DOB</span><span style={{color:'#0b1222'}}> Live</span>
-          </div>
-          <div style={{fontSize:'0.875rem',color:'#64748b',marginTop:'0.25rem'}}>Client Portal</div>
+    <div className="rsp" style={{display:'flex',alignItems:'center',justifyContent:'center',padding:'1rem'}}>
+      <div style={{width:'100%',maxWidth:'420px'}}>
+        <div style={{background:RSP.ink,borderRadius:'8px 8px 0 0',padding:'28px 32px'}}>
+          <PortalWordmark name={provider} size={28} />
+          <div style={{fontSize:'12px',letterSpacing:'0.14em',textTransform:'uppercase',color:'#9AA3AF',marginTop:'6px'}}>Client Portal</div>
         </div>
-        <div style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:'8px',padding:'1.5rem'}}>
-          <h2 style={{fontSize:'0.9375rem',fontWeight:600,marginBottom:'1.25rem'}}>Access your site portal</h2>
+        <div style={{background:'#fff',border:`1px solid ${RSP.line}`,borderTop:'none',borderRadius:'0 0 8px 8px',padding:'28px 32px 32px'}}>
+          <h1 style={{fontSize:'18px',fontWeight:600,marginBottom:'4px'}}>Sign in to your site</h1>
+          <p style={{fontSize:'14px',color:RSP.muted,marginBottom:'20px'}}>Choose your site and enter the PIN provided by your security team.</p>
           {error && <div className="alert alert-danger" style={{marginBottom:'1rem'}}>{error}</div>}
           <form onSubmit={submit}>
             <div className="field">
-              <label className="label">Site</label>
-              <select className="input" value={siteId} onChange={e => setSiteId(e.target.value)} required>
+              <label className="label" htmlFor="portal-site">Site</label>
+              <select id="portal-site" className="input" style={{minHeight:'44px'}} value={siteId} onChange={e => setSiteId(e.target.value)} required>
                 <option value="">Select your site...</option>
                 {sites.map(s => <option key={s.id} value={s.id}>{s.name}{s.client_name ? ` — ${s.client_name}` : ''}</option>)}
               </select>
             </div>
             <div className="field">
-              <label className="label">PIN</label>
-              <input type="password" className="input" value={pin} onChange={e => setPin(e.target.value)} placeholder="Enter site PIN" required maxLength={10} style={{letterSpacing:'0.2em',fontSize:'1.25rem'}} />
+              <label className="label" htmlFor="portal-pin">PIN</label>
+              <input id="portal-pin" type="password" inputMode="numeric" autoComplete="off" className="input" value={pin} onChange={e => setPin(e.target.value)} placeholder="Enter site PIN" required maxLength={10} style={{letterSpacing:'0.2em',fontSize:'1.25rem',minHeight:'44px'}} />
             </div>
-            <button type="submit" className="btn btn-primary" style={{width:'100%',marginTop:'0.5rem'}} disabled={loading}>
-              {loading ? 'Signing in...' : 'Access Portal'}
+            <button type="submit" className="btn btn-primary" style={{width:'100%',marginTop:'0.5rem',minHeight:'46px',fontSize:'15px'}} disabled={loading}>
+              {loading ? 'Signing in...' : 'Sign in'}
             </button>
           </form>
         </div>
-        <div style={{textAlign:'center',marginTop:'1rem',fontSize:'0.75rem',color:'#94a3b8'}}>
-          Contact your security provider if you need help accessing the portal
+        <div style={{textAlign:'center',marginTop:'16px',fontSize:'13px',color:RSP.muted}}>
+          Need help signing in? Contact your security team.<br />Powered by DOB Live
         </div>
       </div>
     </div>
   );
 }
 
+const PORTAL_NAV = [
+  { label: null, items: [['dashboard','Overview'],['incidents','Occurrence book'],['patrols','Patrols'],['tasks','Tasks']] },
+  { label: 'Your site', items: [['expected','Expected visitors'],['tenants','Tenant directory'],['distribution','Distribution list'],['codes','Site codes']] },
+  { label: 'Documents', items: [['ai','Assignment instructions'],['risks','Risk assessments'],['vendor-docs','Supplier documents'],['docs','Site documents']] },
+];
+const PORTAL_TITLES = Object.fromEntries(PORTAL_NAV.flatMap(g => g.items));
+
 function PortalDashboard({ session, onLogout }) {
+  usePortalAssets();
   const { token, site } = session;
   const [tab, setTab] = useState('dashboard');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [summary, setSummary] = useState(null);
   const [logs, setLogs] = useState([]);
+  const [patrols, setPatrols] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [folders, setFolders] = useState([]);
   const [documents, setDocuments] = useState([]);
@@ -105,23 +221,26 @@ function PortalDashboard({ session, onLogout }) {
   const [editTask, setEditTask] = useState(null);
   const [taskStatusFilter, setTaskStatusFilter] = useState('');
   const [logTypeFilter, setLogTypeFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState(() => { const d = new Date(); d.setDate(d.getDate() - d.getDay() + 1); return d.toLocaleDateString('en-CA', {timeZone:'Europe/London'}); });
-  const [dateTo, setDateTo] = useState(() => new Date().toLocaleDateString('en-CA', {timeZone:'Europe/London'}));
+  const [openLog, setOpenLog] = useState(null);
+  const [dateFrom, setDateFrom] = useState(() => londonDate(new Date(Date.now() - 6 * 86400000)));
+  const [dateTo, setDateTo] = useState(() => londonDate(new Date()));
 
   useEffect(() => {
     async function load() {
       try {
-        const [sumRes, logsRes, alertsRes, docsRes] = await Promise.all([
+        const [sumRes, logsRes, alertsRes, docsRes, patrolsRes] = await Promise.all([
           api.portal.summary(token),
           api.portal.logs(token, { limit: 500 }),
           api.portal.alerts(token),
           api.portal.documents(token),
+          api.portal.patrols(token).catch(() => ({ data: [] })),
         ]);
         setSummary(sumRes.data);
         setLogs(logsRes.data || []);
         setAlerts(alertsRes.data || []);
         setFolders(docsRes.folders || []);
         setDocuments(docsRes.documents || []);
+        setPatrols(patrolsRes.data || []);
       } catch (err) {
         if (err.status === 401) onLogout();
       } finally {
@@ -131,153 +250,158 @@ function PortalDashboard({ session, onLogout }) {
     load();
   }, [token]);
 
-  const filteredLogs = logTypeFilter ? logs.filter(l => l.log_type === logTypeFilter) : logs;
   const openAlerts = alerts.filter(a => a.status === 'open');
-  const severityColor = s => s === 'high' || s === 'critical' ? 'var(--danger)' : s === 'medium' ? 'var(--warning)' : 'var(--text-3)';
-
-  const typeColors = { PATROL:'badge-blue', INCIDENT:'badge-danger', ALARM:'badge-warning', ACCESS:'badge-navy', VISITOR:'badge-navy', HANDOVER:'badge-success', GENERAL:'badge-neutral' };
+  const company = summary?.company || session.company || null;
+  const onDuty = summary?.on_duty || [];
+  function go(val) { setTab(val); setMenuOpen(false); setOpenLog(null); window.scrollTo(0, 0); }
 
   return (
-    <div style={{minHeight:'100vh',background:'#f9fafb',display:'flex',flexDirection:'column'}}>
-      {/* Header */}
-      <div style={{background:'#0b1222',padding:'0 1.25rem',height:'52px',display:'flex',alignItems:'center',justifyContent:'space-between',flexShrink:0}}>
-        <div style={{fontSize:'1.125rem',fontWeight:700}}>
-          <span style={{color:'#1a52a8'}}>DOB</span><span style={{color:'#fff'}}> Live</span>
-          <span style={{fontSize:'0.75rem',color:'rgba(255,255,255,0.4)',marginLeft:'0.75rem',fontWeight:400}}>{site.name}</span>
-        </div>
-        <button onClick={onLogout} style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.4)',background:'none',border:'none',cursor:'pointer'}}>Sign out</button>
-      </div>
+    <div className="rsp">
+      <div className="rsp-shell">
+        <nav className="rsp-side" aria-label="Portal sections">
+          <div className="rsp-brandrow">
+            <div>
+              <PortalWordmark name={company?.name} />
+              <div style={{fontSize:'12px',letterSpacing:'0.14em',textTransform:'uppercase',color:'#9AA3AF',marginTop:'4px'}}>Client Portal</div>
+            </div>
+            <button type="button" className="rsp-menubtn" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}>{menuOpen ? 'Close' : 'Menu'}</button>
+          </div>
+          <div className={`rsp-navgroups${menuOpen ? ' open' : ''}`}>
+            {PORTAL_NAV.map((group, gi) => (
+              <div key={gi} style={{display:'flex',flexDirection:'column',gap:'2px'}}>
+                {group.label && <div className="rsp-navlabel">{group.label}</div>}
+                {group.items.map(([val, label]) => (
+                  <button key={val} type="button" className={`rsp-navbtn${tab === val ? ' active' : ''}`} aria-current={tab === val ? 'page' : undefined} onClick={() => go(val)}>
+                    <span>{label}</span>
+                    {val === 'tasks' && openAlerts.length > 0 && <span style={{background:tab === val ? '#fff' : RSP.red,color:tab === val ? RSP.red : '#fff',borderRadius:'999px',fontSize:'11px',padding:'1px 7px',fontWeight:700}}>{openAlerts.length}</span>}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="rsp-sidefoot" style={{fontSize:'12px',lineHeight:1.6,color:'#9AA3AF',borderTop:'1px solid #2A2F37',paddingTop:'16px'}}>
+            {company?.name && <div>{company.name}</div>}
+            {company?.phone && <div>{company.phone}</div>}
+            <div>Powered by DOB Live</div>
+          </div>
+        </nav>
 
-      {/* Tabs */}
-      <div style={{background:'#fff',borderBottom:'1px solid #e2e8f0',display:'flex',padding:'0 1.25rem',overflowX:'auto'}}>
-        {[['dashboard','Dashboard'],['tasks','Tasks'],['expected','Expected Visitors'],['distribution','Distribution List'],['tenants','Tenant Directory'],['incidents','Occurrences'],['ai','Assignment Instructions'],['risks','Risk Assessments'],['codes','Site Codes'],['vendor-docs','Supplier Docs'],['docs','Documents']].map(([val,label]) => (
-          <button key={val} onClick={() => setTab(val)} style={{padding:'0.75rem 1rem',fontSize:'0.875rem',fontWeight:500,border:'none',borderBottom:`2px solid ${tab===val?'#1a52a8':'transparent'}`,color:tab===val?'#1a52a8':'#64748b',background:'none',cursor:'pointer',marginBottom:'-1px'}}>
-            {label}
-            {val==='tasks' && openAlerts.length > 0 && <span style={{marginLeft:'0.375rem',background:'#1a52a8',color:'#fff',borderRadius:'999px',fontSize:'0.6875rem',padding:'0 5px',fontWeight:700}}>{openAlerts.length}</span>}
-          </button>
-        ))}
-      </div>
+        <main className="rsp-main">
+          <header style={{display:'flex',flexWrap:'wrap',gap:'16px',alignItems:'flex-end',justifyContent:'space-between'}}>
+            <div>
+              <div style={{fontSize:'12px',letterSpacing:'0.14em',textTransform:'uppercase',color:RSP.muted}}>
+                {tab === 'dashboard' ? (site.client_name || 'Your site') : [site.client_name, site.name].filter(Boolean).join(' · ')}
+              </div>
+              <h1 style={{marginTop:'4px',fontFamily:RSP_HEAD,fontWeight:600,fontSize:'36px',lineHeight:1.15,letterSpacing:'0.01em',textTransform:'uppercase'}}>
+                {tab === 'dashboard' ? site.name : PORTAL_TITLES[tab]}
+              </h1>
+            </div>
+            <div style={{display:'flex',flexWrap:'wrap',gap:'12px',alignItems:'center'}}>
+              <span style={{fontSize:'14px',color:RSP.muted}}>{new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/London'})}</span>
+              <button type="button" className="btn btn-primary" style={{minHeight:'44px',padding:'0 18px'}} onClick={() => setShowRaiseAlert(true)}>Raise a task</button>
+              <button type="button" className="btn btn-secondary" style={{minHeight:'44px',padding:'0 16px'}} onClick={onLogout}>Sign out</button>
+            </div>
+          </header>
 
-      <div style={{flex:1,overflow:'auto',padding:'1.25rem',maxWidth:'900px',width:'100%',margin:'0 auto'}}>
         {loading ? (
           <div style={{display:'flex',justifyContent:'center',padding:'4rem'}}><div className="spinner" /></div>
         ) : tab === 'dashboard' ? (
-          <div>
-            {/* Officer On Duty */}
-            <div className="card" style={{marginBottom:'1.25rem',borderLeft: (summary?.on_duty||[]).length > 0 ? '3px solid #10b981' : '3px solid #ef4444'}}>
-              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'0.5rem'}}>
-                <div className="section-title" style={{margin:0}}>Officer On Duty</div>
-                <span style={{display:'inline-flex',alignItems:'center',gap:'0.375rem',fontSize:'0.8125rem',fontWeight:600,color: (summary?.on_duty||[]).length > 0 ? '#10b981' : '#ef4444'}}>
-                  <span style={{width:8,height:8,borderRadius:'50%',background: (summary?.on_duty||[]).length > 0 ? '#10b981' : '#ef4444',animation: (summary?.on_duty||[]).length > 0 ? 'pulse 2s infinite' : 'none'}} />
-                  {(summary?.on_duty||[]).length > 0 ? 'ACTIVE' : 'NO COVER'}
-                </span>
-              </div>
-              {(summary?.on_duty||[]).length > 0 ? (
-                <div style={{display:'flex',flexDirection:'column',gap:'0.5rem'}}>
-                  {summary.on_duty.map((o, i) => (
-                    <div key={i} style={{display:'flex',alignItems:'center',gap:'1rem',padding:'0.75rem',background:'rgba(16,185,129,0.05)',borderRadius:'8px'}}>
-                      <div style={{width:40,height:40,borderRadius:'50%',background:'rgba(16,185,129,0.15)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'1rem',fontWeight:700,color:'#10b981',flexShrink:0}}>
-                        {o.name.split(' ').map(n => n[0]).join('')}
-                      </div>
-                      <div style={{flex:1}}>
-                        <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{o.name}</div>
-                        <div style={{fontSize:'0.8125rem',color:'var(--text-2)'}}>
-                          {o.sia_type && <span>{o.sia_type}</span>}
-                          {o.sia_last4 && <span style={{marginLeft:'0.5rem',fontFamily:'monospace',color:'var(--text-3)'}}>SIA {o.sia_last4}</span>}
-                        </div>
-                      </div>
-                      <div style={{textAlign:'right',fontSize:'0.75rem',color:'var(--text-3)'}}>
-                        On duty since<br /><span style={{fontWeight:600,color:'var(--text-2)'}}>{o.since ? new Date(o.since).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}) : '—'}</span>
+          <>
+            {/* Officer on duty */}
+            <section className="rsp-panel" aria-label="Officer on duty" style={{padding:'20px 24px',display:'flex',flexDirection:'column',gap:'16px'}}>
+              {onDuty.length > 0 ? onDuty.map((o, i) => (
+                <div key={i} style={{display:'flex',flexWrap:'wrap',gap:'20px',alignItems:'center',justifyContent:'space-between'}}>
+                  <div style={{display:'flex',gap:'16px',alignItems:'center'}}>
+                    <div aria-hidden="true" style={{width:48,height:48,borderRadius:'50%',background:RSP.ink,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:600,fontSize:'16px',flexShrink:0}}>
+                      {o.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                    </div>
+                    <div>
+                      <div style={{fontSize:'12px',letterSpacing:'0.12em',textTransform:'uppercase',color:RSP.muted}}>Officer on duty</div>
+                      <div style={{fontSize:'20px',fontWeight:600,marginTop:'2px'}}>{o.name}</div>
+                      <div style={{fontSize:'14px',color:RSP.muted,marginTop:'2px'}}>
+                        {[o.sia_type ? `SIA ${o.sia_type} licence` : null, o.sia_last4 ? `ending ${o.sia_last4.replace(/[^0-9]/g,'')}` : null, o.since ? `On duty since ${portalTime(o.since)}` : null].filter(Boolean).join(' · ')}
                       </div>
                     </div>
-                  ))}
+                  </div>
+                  <div style={{display:'flex',alignItems:'center',gap:'8px',padding:'8px 14px',borderRadius:'999px',background:'#E6F4EC',color:'#12603A',fontWeight:600,fontSize:'14px'}}>
+                    <span aria-hidden="true" style={{width:8,height:8,borderRadius:'50%',background:'#17794A'}} />Site covered
+                  </div>
                 </div>
-              ) : (
-                <div style={{fontSize:'0.875rem',color:'#ef4444'}}>No officer currently on duty at this site</div>
+              )) : (
+                <div>
+                  <div style={{fontSize:'12px',letterSpacing:'0.12em',textTransform:'uppercase',color:RSP.muted}}>Officer on duty</div>
+                  <div style={{fontSize:'16px',fontWeight:600,marginTop:'4px'}}>No officer is signed on at this site at the moment</div>
+                </div>
               )}
+            </section>
+
+            {/* Last 7 days */}
+            <section aria-label="Last 7 days">
+              <h2 style={{marginBottom:'12px',fontSize:'13px',fontWeight:600,letterSpacing:'0.12em',textTransform:'uppercase',color:RSP.muted}}>Last 7 days</h2>
+              <div className="rsp-tiles">
+                <div className="rsp-tile"><div className="rsp-tile-n">{summary?.foot_patrols_7d || 0}</div><div className="rsp-tile-l">Patrols completed</div></div>
+                <div className="rsp-tile"><div className="rsp-tile-n">{summary?.hours_delivered_7d ?? 0}</div><div className="rsp-tile-l">Hours on site{summary?.contracted_weekly > 0 ? ` of ${summary.contracted_weekly} contracted` : ''}</div></div>
+                <div className="rsp-tile"><div className="rsp-tile-n" style={{color:(summary?.incidents_7d || 0) > 0 ? RSP.red : undefined}}>{summary?.incidents_7d || 0}</div><div className="rsp-tile-l">Incidents</div></div>
+                <div className="rsp-tile"><div className="rsp-tile-n">{summary?.occurrences_7d ?? 0}</div><div className="rsp-tile-l">Occurrences</div></div>
+              </div>
+            </section>
+
+            <div className="rsp-cols">
+              <section className="rsp-panel" aria-label="Occurrence book" style={{flex:'3 1 460px',minWidth:0}}>
+                <div className="rsp-panelhead"><h2>Occurrence book</h2><button type="button" className="rsp-link" onClick={() => { setLogTypeFilter(''); go('incidents'); }}>View full book</button></div>
+                {logs.length === 0 ? <div style={{padding:'24px',fontSize:'14px',color:RSP.muted}}>No entries yet.</div> : (
+                  <div style={{overflowX:'auto'}}>
+                    <table className="rsp-table" style={{minWidth:'460px'}}>
+                      <thead><tr><th scope="col" style={{paddingLeft:'24px'}}>Time</th><th scope="col">Category</th><th scope="col">Entry</th></tr></thead>
+                      <tbody>
+                        {logs.slice(0, 6).map(l => (
+                          <tr key={l.id}>
+                            <td style={{paddingLeft:'24px',whiteSpace:'nowrap',color:RSP.muted}}>{portalDay(l.occurred_at)} {portalTime(l.occurred_at)}</td>
+                            <td><PortalLogBadge type={l.log_type} /></td>
+                            <td style={{paddingRight:'24px'}}><div style={{display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{l.description || l.title || '—'}</div></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="rsp-panel" aria-label="Recent patrols" style={{flex:'2 1 320px',minWidth:0}}>
+                <div className="rsp-panelhead"><h2>Recent patrols</h2><button type="button" className="rsp-link" onClick={() => go('patrols')}>Routes and map</button></div>
+                {patrols.length === 0 ? <div style={{padding:'24px',fontSize:'14px',color:RSP.muted}}>No patrols in the last 7 days.</div> : (
+                  <div style={{display:'flex',flexDirection:'column',fontSize:'14px'}}>
+                    {patrols.slice(0, 6).map((p, i) => (
+                      <div key={p.id} style={{display:'flex',justifyContent:'space-between',gap:'12px',padding:'14px 24px',borderTop:i ? '1px solid #EEF0F2' : 'none'}}>
+                        <span>{portalDay(p.started_at)} {portalTime(p.started_at)}</span>
+                        <span style={{color:RSP.muted,textAlign:'right'}}>{p.duration_min != null ? `${p.duration_min} min` : ''}{p.route.length ? ' · Route recorded' : ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
 
-            {/* Service Delivery Stats */}
-            <div className="card" style={{marginBottom:'1.25rem'}}>
-              <div className="section-title" style={{marginBottom:'0.875rem'}}>Service Delivery — Last 7 Days</div>
-              {/* Headline stats */}
-              <div style={{display:'grid',gridTemplateColumns:'repeat(4, 1fr)',gap:'0.625rem',marginBottom:'1rem'}}>
-                {[
-                  { label:'Occurrences', value: summary?.total_occurrences_7d||0, color:'#1a52a8' },
-                  { label:'Foot Patrols', value: summary?.foot_patrols_7d||0, color:'#10b981' },
-                  { label:'CCTV Patrols', value: summary?.cctv_patrols_7d||0, color:'#0891b2' },
-                  { label:'Police Involved', value: summary?.police_involved_7d||0, color: (summary?.police_involved_7d||0) > 0 ? '#dc2626' : '#6b7280' },
-                ].map((s,i) => (
-                  <div key={i} style={{textAlign:'center',padding:'0.75rem 0.5rem',background:'#f8fafc',borderRadius:'8px',border:'1px solid #e2e8f0'}}>
-                    <div style={{fontSize:'1.375rem',fontWeight:800,color:s.color}}>{s.value}</div>
-                    <div style={{fontSize:'0.5625rem',color:'#6b7280',fontWeight:600,textTransform:'uppercase',letterSpacing:'0.04em',marginTop:'0.125rem'}}>{s.label}</div>
-                  </div>
-                ))}
-              </div>
-              {/* Breakdown */}
-              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0.5rem'}}>
-                {[
-                  { label: 'Incidents', value: summary?.incidents_7d||0, color: '#dc2626', filter: 'INCIDENT' },
-                  { label: 'Vehicle Reports', value: summary?.vehicle_reports_7d||0, color: '#7c3aed', filter: 'VEHICLE_CHECK' },
-                  { label: 'EH&S Reports', value: summary?.health_safety_7d||0, color: '#f59e0b', filter: 'HEALTH_SAFETY' },
-                  { label: 'Alarms / Emergency', value: summary?.alarms_7d||0, color: '#ef4444', filter: 'ALARM' },
-                ].map((s, i) => (
-                  <div key={i} onClick={() => { setLogTypeFilter(s.filter); setTab('incidents'); }}
-                    style={{display:'flex',alignItems:'center',gap:'0.625rem',padding:'0.5rem 0.75rem',background:'#f8fafc',borderRadius:'6px',border:'1px solid #f1f5f9',cursor:'pointer',transition:'background 0.15s'}}>
-                    <div style={{width:8,height:8,borderRadius:'50%',background:s.color,flexShrink:0}} />
-                    <div style={{flex:1,fontSize:'0.8125rem',color:'#374151'}}>{s.label}</div>
-                    <div style={{fontSize:'0.9375rem',fontWeight:700,color:s.value>0?s.color:'#d1d5db'}}>{s.value}</div>
-                    <div style={{fontSize:'0.6875rem',color:'#9ca3af'}}>View &rarr;</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Hours Delivered */}
-            {summary?.contracted_weekly > 0 && (
-              <div className="card" style={{marginBottom:'1.25rem'}}>
-                <div className="section-title" style={{marginBottom:'0.75rem'}}>Hours Delivered This Week</div>
-                <div style={{display:'flex',alignItems:'center',gap:'1rem',marginBottom:'0.5rem'}}>
-                  <div style={{flex:1,background:'#e2e8f0',borderRadius:'6px',height:'12px',overflow:'hidden'}}>
-                    <div style={{width:`${Math.min(100, (summary.hours_delivered_7d / summary.contracted_weekly) * 100)}%`,height:'100%',background: summary.hours_delivered_7d >= summary.contracted_weekly ? '#10b981' : '#3b82f6',borderRadius:'6px'}} />
-                  </div>
-                  <span style={{fontSize:'0.9375rem',fontWeight:700,whiteSpace:'nowrap'}}>{summary.hours_delivered_7d} / {summary.contracted_weekly} hrs</span>
-                </div>
-              </div>
-            )}
-
-            {/* Open Tasks */}
             {openAlerts.length > 0 && (
-              <div className="card" style={{marginBottom:'1.25rem'}}>
-                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'0.75rem'}}>
-                  <div className="section-title" style={{margin:0}}>Open Tasks</div>
-                  <button onClick={() => setTab('tasks')} style={{fontSize:'0.75rem',color:'#1a52a8',background:'none',border:'none',cursor:'pointer',fontWeight:600}}>View all &rarr;</button>
-                </div>
-                {openAlerts.slice(0,3).map(a => (
-                  <div key={a.id} style={{padding:'0.625rem 0',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',gap:'0.75rem'}}>
-                    <div style={{width:'8px',height:'8px',borderRadius:'50%',background:'#1a52a8',flexShrink:0}} />
-                    <div style={{flex:1}}>
-                      <div style={{fontSize:'0.875rem',fontWeight:500}}>{a.title}</div>
-                      <div style={{fontSize:'0.75rem',color:'var(--text-2)'}}>{new Date(a.created_at).toLocaleDateString('en-GB')}</div>
-                    </div>
-                    <span className={`badge ${a.status==='resolved'?'badge-success':a.status==='unsuccessful'?'badge-danger':'badge-blue'}`}>{a.status === 'resolved' ? 'Complete' : a.status === 'unsuccessful' ? 'Unsuccessful' : 'Open'}</span>
+              <section className="rsp-panel" aria-label="Open tasks">
+                <div className="rsp-panelhead"><h2>Open tasks</h2><button type="button" className="rsp-link" onClick={() => go('tasks')}>View all</button></div>
+                {openAlerts.slice(0, 3).map((a, i) => (
+                  <div key={a.id} style={{display:'flex',justifyContent:'space-between',gap:'12px',padding:'14px 24px',borderTop:i ? '1px solid #EEF0F2' : 'none',fontSize:'14px'}}>
+                    <span style={{fontWeight:500}}>{a.title}</span>
+                    <span style={{color:RSP.muted,whiteSpace:'nowrap'}}>Raised {new Date(a.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</span>
                   </div>
                 ))}
-              </div>
+              </section>
             )}
-          </div>
+          </>
         ) : tab === 'tasks' ? (
           <div>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'0.75rem'}}>
-              <div className="section-title">Tasks</div>
-              <button className="btn btn-primary btn-sm" onClick={() => setShowRaiseAlert(true)}>+ Raise a Task</button>
-            </div>
             {/* Status indicators */}
             {alerts.length > 0 && (
               <div style={{display:'flex',gap:'0.5rem',marginBottom:'1rem',flexWrap:'wrap'}}>
                 {[
                   { label:'All', value:'', count: alerts.length },
-                  { label:'Open', value:'open', count: alerts.filter(a=>a.status==='open').length, color:'#1a52a8' },
+                  { label:'Open', value:'open', count: alerts.filter(a=>a.status==='open').length, color:'#14171C' },
                   { label:'Complete', value:'resolved', count: alerts.filter(a=>a.status==='resolved').length, color:'#10b981' },
                   { label:'Unsuccessful', value:'unsuccessful', count: alerts.filter(a=>a.status==='unsuccessful').length, color:'#dc2626' },
                 ].map(f => (
@@ -299,7 +423,7 @@ function PortalDashboard({ session, onLogout }) {
                   try { const parsed = JSON.parse(a.description); if (Array.isArray(parsed)) responses = parsed; } catch {}
                   const descText = responses.length > 0 ? null : a.description;
                   return (
-                    <div key={a.id} className="card" style={{borderLeft:`3px solid ${a.status==='resolved'?'#10b981':a.status==='unsuccessful'?'#dc2626':'#1a52a8'}`}}>
+                    <div key={a.id} className="card" style={{borderLeft:`3px solid ${a.status==='resolved'?'#10b981':a.status==='unsuccessful'?'#dc2626':'#14171C'}`}}>
                       <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
                         <div style={{flex:1}}>
                           <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{a.title}</div>
@@ -325,7 +449,7 @@ function PortalDashboard({ session, onLogout }) {
                         <div style={{display:'flex',gap:'0.5rem',marginTop:'0.75rem',paddingTop:'0.75rem',borderTop:'1px solid var(--border)'}}>
                           {a.status === 'open' && (
                             <>
-                              <button onClick={() => setEditTask(a)} style={{fontSize:'0.75rem',color:'#1a52a8',background:'none',border:'1px solid #dbeafe',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Edit</button>
+                              <button onClick={() => setEditTask(a)} style={{fontSize:'0.75rem',color:'#14171C',background:'none',border:'1px solid #E3E6EA',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Edit</button>
                               <button onClick={async () => {
                                 if (!window.confirm('Delete this task?')) return;
                                 try { await api.portal.deleteAlert(token, a.id); setAlerts(prev => prev.filter(x => x.id !== a.id)); } catch {}
@@ -339,7 +463,7 @@ function PortalDashboard({ session, onLogout }) {
                                 const r = await api.portal.alerts(token);
                                 setAlerts(r.data || []);
                               } catch {}
-                            }} style={{fontSize:'0.75rem',color:'#1a52a8',background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:'6px',padding:'0.375rem 0.75rem',cursor:'pointer',fontWeight:700}}>
+                            }} style={{fontSize:'0.75rem',color:'#14171C',background:'#F4F5F7',border:'1px solid #C9CED6',borderRadius:'6px',padding:'0.375rem 0.75rem',cursor:'pointer',fontWeight:700}}>
                               Re-issue Task
                             </button>
                           )}
@@ -352,77 +476,70 @@ function PortalDashboard({ session, onLogout }) {
             )}
           </div>
         ) : tab === 'incidents' ? (
-          <div>
-            <div style={{marginBottom:'1rem'}}>
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'0.75rem'}}>
-                <div className="section-title" style={{margin:0}}>Occurrence Reports</div>
-              </div>
-              {/* Date range */}
-              <div style={{display:'flex',gap:'0.5rem',alignItems:'center',marginBottom:'0.75rem',flexWrap:'wrap'}}>
-                <span style={{fontSize:'0.75rem',color:'#6b7280',fontWeight:600}}>From</span>
-                <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} style={{padding:'0.375rem 0.5rem',border:'1px solid #d1d5db',borderRadius:'6px',fontSize:'0.8125rem',color:'#374151',background:'#fff'}} />
-                <span style={{fontSize:'0.75rem',color:'#6b7280',fontWeight:600}}>To</span>
-                <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} style={{padding:'0.375rem 0.5rem',border:'1px solid #d1d5db',borderRadius:'6px',fontSize:'0.8125rem',color:'#374151',background:'#fff'}} />
-                <button onClick={() => { const d=new Date(); d.setDate(d.getDate()-d.getDay()+1); setDateFrom(d.toLocaleDateString('en-CA',{timeZone:'Europe/London'})); setDateTo(new Date().toLocaleDateString('en-CA',{timeZone:'Europe/London'})); }}
-                  style={{padding:'0.375rem 0.625rem',border:'1px solid #d1d5db',borderRadius:'6px',fontSize:'0.75rem',color:'#6b7280',background:'#f9fafb',cursor:'pointer',fontWeight:500}}>This Week</button>
-                <button onClick={() => { const d=new Date(); d.setDate(1); setDateFrom(d.toLocaleDateString('en-CA',{timeZone:'Europe/London'})); setDateTo(new Date().toLocaleDateString('en-CA',{timeZone:'Europe/London'})); }}
-                  style={{padding:'0.375rem 0.625rem',border:'1px solid #d1d5db',borderRadius:'6px',fontSize:'0.75rem',color:'#6b7280',background:'#f9fafb',cursor:'pointer',fontWeight:500}}>This Month</button>
-              </div>
-              {/* Type pills */}
-              <div style={{display:'flex',gap:'0.375rem',flexWrap:'wrap'}}>
-                {[
-                  { label:'All', value:'' },
-                  { label:'Incidents', value:'INCIDENT' },
-                  { label:'Vehicle', value:'VEHICLE_CHECK' },
-                  { label:'EH&S', value:'HEALTH_SAFETY' },
-                  { label:'Alarms', value:'ALARM' },
-                ].map(f => (
-                  <button key={f.value} onClick={() => setLogTypeFilter(f.value)}
-                    style={{padding:'0.25rem 0.625rem',borderRadius:'999px',border:`1px solid ${logTypeFilter===f.value?'#1a52a8':'#d1d5db'}`,background:logTypeFilter===f.value?'#1a52a8':'#fff',color:logTypeFilter===f.value?'#fff':'#6b7280',fontSize:'0.75rem',fontWeight:600,cursor:'pointer'}}>
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {(() => {
-              const relevantTypes = ['INCIDENT','VEHICLE_CHECK','HEALTH_SAFETY','ALARM','FIRE_ALARM','EMERGENCY'];
-              const fromDate = dateFrom ? new Date(dateFrom + 'T00:00:00') : null;
-              const toDate = dateTo ? new Date(dateTo + 'T23:59:59') : null;
-              const filtered = logs.filter(l => {
-                if (!relevantTypes.includes(l.log_type)) return false;
-                if (logTypeFilter && l.log_type !== logTypeFilter && !(logTypeFilter === 'ALARM' && ['ALARM','FIRE_ALARM','EMERGENCY'].includes(l.log_type))) return false;
-                const d = new Date(l.occurred_at);
-                if (fromDate && d < fromDate) return false;
-                if (toDate && d > toDate) return false;
-                return true;
-              });
-              const typeLabels = { INCIDENT:'Incident', VEHICLE_CHECK:'Vehicle Report', HEALTH_SAFETY:'EH&S', ALARM:'Alarm', FIRE_ALARM:'Fire Alarm', EMERGENCY:'Emergency' };
-              const typeBorders = { INCIDENT:'#dc2626', VEHICLE_CHECK:'#7c3aed', HEALTH_SAFETY:'#f59e0b', ALARM:'#ef4444', FIRE_ALARM:'#ef4444', EMERGENCY:'#ef4444' };
-              return (
-                <>
-                  <div style={{fontSize:'0.75rem',color:'#9ca3af',marginBottom:'0.75rem'}}>{filtered.length} occurrence{filtered.length!==1?'s':''} found</div>
-                  {filtered.length === 0 ? <div className="empty-state"><p>No occurrence reports for this period</p></div> : (
-                    <div style={{display:'flex',flexDirection:'column',gap:'0.75rem'}}>
-                      {filtered.map(l => (
-                        <div key={l.id} className="card" style={{borderLeft:`3px solid ${typeBorders[l.log_type]||'#6b7280'}`}}>
-                          <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start'}}>
-                            <div style={{flex:1}}>
-                              <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{l.title||typeLabels[l.log_type]||'Report'}</div>
-                              {l.description && <div style={{fontSize:'0.875rem',color:'var(--text-2)',marginTop:'0.25rem',lineHeight:1.5}}>{l.description}</div>}
-                              <div style={{fontSize:'0.75rem',color:'var(--text-3)',marginTop:'0.5rem'}}>
-                                {new Date(l.occurred_at).toLocaleString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}
-                              </div>
-                            </div>
-                            <span style={{padding:'0.125rem 0.5rem',borderRadius:'999px',fontSize:'0.6875rem',fontWeight:700,background:`${typeBorders[l.log_type]||'#6b7280'}15`,color:typeBorders[l.log_type]||'#6b7280',border:`1px solid ${typeBorders[l.log_type]||'#6b7280'}30`,whiteSpace:'nowrap'}}>{typeLabels[l.log_type]||l.log_type}</span>
-                          </div>
-                        </div>
-                      ))}
+          (() => {
+            const groups = { INCIDENT:['INCIDENT'], ALARM:['ALARM','FIRE_ALARM','EMERGENCY'], GENERAL:['GENERAL'], VISITOR:['VISITOR','ACCESS_CONTROL'], VEHICLE_CHECK:['VEHICLE_CHECK'], HEALTH_SAFETY:['HEALTH_SAFETY','MEDICAL'] };
+            const fromDate = dateFrom ? new Date(dateFrom + 'T00:00:00') : null;
+            const toDate = dateTo ? new Date(dateTo + 'T23:59:59') : null;
+            const filtered = logs.filter(l => {
+              if (logTypeFilter && !(groups[logTypeFilter] || [logTypeFilter]).includes(l.log_type)) return false;
+              const d = new Date(l.occurred_at);
+              if (fromDate && d < fromDate) return false;
+              if (toDate && d > toDate) return false;
+              return true;
+            });
+            const setRange = days => { setDateFrom(londonDate(new Date(Date.now() - (days - 1) * 86400000))); setDateTo(londonDate(new Date())); };
+            return (
+              <>
+                <div style={{display:'flex',flexWrap:'wrap',gap:'12px',alignItems:'flex-end'}}>
+                  <div><label className="label" htmlFor="ob-from">From</label><input id="ob-from" type="date" className="input" style={{minHeight:'40px',width:'160px'}} value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
+                  <div><label className="label" htmlFor="ob-to">To</label><input id="ob-to" type="date" className="input" style={{minHeight:'40px',width:'160px'}} value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
+                  <button type="button" className="rsp-chip" onClick={() => setRange(7)}>Last 7 days</button>
+                  <button type="button" className="rsp-chip" onClick={() => setRange(30)}>Last 30 days</button>
+                  <div><label className="label" htmlFor="ob-cat">Category</label>
+                    <select id="ob-cat" className="input" style={{minHeight:'40px',width:'190px'}} value={logTypeFilter} onChange={e => setLogTypeFilter(e.target.value)}>
+                      <option value="">All categories</option>
+                      <option value="INCIDENT">Incidents</option>
+                      <option value="ALARM">Alarms and emergencies</option>
+                      <option value="GENERAL">Occurrences</option>
+                      <option value="VISITOR">Visitors and access</option>
+                      <option value="VEHICLE_CHECK">Vehicles</option>
+                      <option value="HEALTH_SAFETY">Health &amp; safety</option>
+                    </select>
+                  </div>
+                </div>
+                <section className="rsp-panel" aria-label="Occurrence book entries">
+                  <div className="rsp-panelhead"><h2>{filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}</h2><span style={{fontSize:'13px',color:RSP.muted}}>Select an entry to read it in full</span></div>
+                  {filtered.length === 0 ? <div style={{padding:'24px',fontSize:'14px',color:RSP.muted}}>No entries for this period.</div> : (
+                    <div style={{overflowX:'auto'}}>
+                      <table className="rsp-table" style={{minWidth:'620px'}}>
+                        <thead><tr><th scope="col" style={{paddingLeft:'24px'}}>Date</th><th scope="col">Time</th><th scope="col">Category</th><th scope="col">Entry</th><th scope="col" style={{paddingRight:'24px'}}>Officer</th></tr></thead>
+                        <tbody>
+                          {filtered.map(l => {
+                            const open = openLog === l.id;
+                            return (
+                              <tr key={l.id} className={`rsp-click${open ? ' rsp-selected' : ''}`} onClick={() => setOpenLog(open ? null : l.id)}>
+                                <td style={{paddingLeft:'24px',whiteSpace:'nowrap',color:RSP.muted}}>{portalDay(l.occurred_at)}</td>
+                                <td style={{whiteSpace:'nowrap',color:RSP.muted}}>{portalTime(l.occurred_at)}</td>
+                                <td><PortalLogBadge type={l.log_type} /></td>
+                                <td>
+                                  <button type="button" aria-expanded={open} onClick={e => { e.stopPropagation(); setOpenLog(open ? null : l.id); }} style={{background:'none',border:'none',padding:0,font:'inherit',color:'inherit',textAlign:'left',cursor:'pointer',width:'100%'}}>
+                                    <div style={open ? {whiteSpace:'pre-wrap',lineHeight:1.6} : {display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{l.description || l.title || '—'}</div>
+                                  </button>
+                                </td>
+                                <td style={{paddingRight:'24px',whiteSpace:'nowrap',color:RSP.muted}}>{l.officer ? `${l.officer.first_name} ${l.officer.last_name}` : '—'}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   )}
-                </>
-              );
-            })()}
-          </div>
+                </section>
+              </>
+            );
+          })()
+        ) : tab === 'patrols' ? (
+          <PortalPatrols token={token} />
         ) : tab === 'ai' ? (
           <PortalAssignmentInstructions token={token} site={site} />
         ) : tab === 'risks' ? (
@@ -433,7 +550,6 @@ function PortalDashboard({ session, onLogout }) {
           <PortalSubcontractorDocs token={token} />
         ) : tab === 'docs' ? (
           <div>
-            <div className="section-title" style={{marginBottom:'1rem'}}>Documents</div>
             {folders.length === 0 && documents.length === 0 ? (
               <div className="empty-state"><p>No documents available</p></div>
             ) : (
@@ -478,6 +594,7 @@ function PortalDashboard({ session, onLogout }) {
         ) : tab === 'tenants' ? (
           <PortalTenantDirectory token={token} />
         ) : null}
+        </main>
       </div>
 
       {showRaiseAlert && (
@@ -503,6 +620,149 @@ function PortalDashboard({ session, onLogout }) {
         />
       )}
     </div>
+  );
+}
+
+// ── Patrols: list of patrols carried out plus a coverage map of their GPS routes ──
+function PortalPatrols({ token }) {
+  const [days, setDays] = useState(7);
+  const [patrols, setPatrols] = useState(null);
+  const [error, setError] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [mapReady, setMapReady] = useState(!!window.L);
+  const mapRef = React.useRef(null);
+  const mapInstance = React.useRef(null);
+  const layerRef = React.useRef(null);
+
+  useEffect(() => {
+    let stale = false;
+    setPatrols(null); setError(null); setSelected(null);
+    const to = new Date();
+    const from = new Date(to.getTime() - days * 86400000);
+    api.portal.patrols(token, { from: from.toISOString(), to: to.toISOString() })
+      .then(r => { if (!stale) setPatrols(r.data || []); })
+      .catch(e => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
+  }, [token, days]);
+
+  // Load the map library once.
+  useEffect(() => {
+    if (window.L) { setMapReady(true); return; }
+    if (!document.getElementById('leaflet-css')) {
+      const link = document.createElement('link'); link.id = 'leaflet-css'; link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(link);
+    }
+    let script = document.getElementById('leaflet-js');
+    if (!script) {
+      script = document.createElement('script'); script.id = 'leaflet-js';
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; document.head.appendChild(script);
+    }
+    const onLoad = () => setMapReady(true);
+    script.addEventListener('load', onLoad);
+    return () => script.removeEventListener('load', onLoad);
+  }, []);
+
+  const withRoute = (patrols || []).filter(p => p.route.length > 0);
+
+  // Draw every route in grey, with the selected patrol on top in red.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !patrols) return;
+    const L = window.L;
+    if (!mapInstance.current) {
+      mapInstance.current = L.map(mapRef.current, { zoomControl: true, attributionControl: false, scrollWheelZoom: false });
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(mapInstance.current);
+    }
+    const map = mapInstance.current;
+    if (layerRef.current) layerRef.current.remove();
+    const layer = L.layerGroup().addTo(map);
+    layerRef.current = layer;
+    const all = [];
+    withRoute.forEach(p => {
+      if (p.id === selected) return;
+      L.polyline(p.route, { color: '#ffffff', weight: 2.5, opacity: 0.7 }).addTo(layer);
+      all.push(...p.route);
+    });
+    const sel = withRoute.find(p => p.id === selected);
+    if (sel) {
+      L.polyline(sel.route, { color: '#C8102E', weight: 5, opacity: 1 }).addTo(layer);
+      L.circleMarker(sel.route[0], { radius: 7, fillColor: '#14171C', fillOpacity: 1, color: '#fff', weight: 2 }).addTo(layer).bindPopup('Start');
+      L.circleMarker(sel.route[sel.route.length - 1], { radius: 7, fillColor: '#C8102E', fillOpacity: 1, color: '#fff', weight: 2 }).addTo(layer).bindPopup('End');
+      sel.checkpoints.forEach(c => L.circleMarker([c.lat, c.lng], { radius: 5, fillColor: '#fff', fillOpacity: 1, color: '#14171C', weight: 2 }).addTo(layer).bindPopup(c.name || 'Checkpoint'));
+      all.push(...sel.route);
+    }
+    if (sel) map.fitBounds(sel.route, { padding: [30, 30], maxZoom: 19 });
+    else if (all.length) map.fitBounds(all, { padding: [30, 30], maxZoom: 19 });
+  }, [mapReady, patrols, selected]);
+
+  useEffect(() => () => { if (mapInstance.current) { mapInstance.current.remove(); mapInstance.current = null; } }, []);
+
+  const timed = (patrols || []).filter(p => p.duration_min != null);
+  const avg = timed.length ? Math.round(timed.reduce((t, p) => t + p.duration_min, 0) / timed.length) : null;
+
+  return (
+    <>
+      <div style={{display:'flex',flexWrap:'wrap',gap:'8px'}}>
+        {[[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days']].map(([d, label]) => (
+          <button key={d} type="button" className={`rsp-chip${days === d ? ' active' : ''}`} aria-pressed={days === d} onClick={() => setDays(d)}>{label}</button>
+        ))}
+      </div>
+
+      {error ? <div className="rsp-panel" style={{padding:'24px',fontSize:'14px',color:'#9B0C23'}}>Patrols could not be loaded. Please try again shortly.</div>
+        : !patrols ? <div style={{display:'flex',justifyContent:'center',padding:'4rem'}}><div className="spinner" /></div> : (
+        <>
+          <div className="rsp-tiles">
+            <div className="rsp-tile"><div className="rsp-tile-n">{patrols.length}</div><div className="rsp-tile-l">Patrols completed</div></div>
+            <div className="rsp-tile"><div className="rsp-tile-n">{withRoute.length}</div><div className="rsp-tile-l">With a recorded route</div></div>
+            <div className="rsp-tile"><div className="rsp-tile-n">{avg != null ? `${avg} min` : '—'}</div><div className="rsp-tile-l">Average patrol time</div></div>
+          </div>
+
+          <div className="rsp-cols">
+            <section className="rsp-panel" aria-label="Site coverage map" style={{flex:'3 1 440px',minWidth:0,overflow:'hidden'}}>
+              <div className="rsp-panelhead">
+                <h2>Site coverage</h2>
+                <div style={{display:'flex',gap:'16px',fontSize:'13px',color:RSP.muted}}>
+                  <span><span aria-hidden="true" style={{display:'inline-block',width:18,height:5,background:'#fff',border:'1px solid #7C8794',verticalAlign:'middle',marginRight:6}} />All patrols</span>
+                  <span><span aria-hidden="true" style={{display:'inline-block',width:18,height:3,background:RSP.red,verticalAlign:'middle',marginRight:6}} />Selected patrol</span>
+                </div>
+              </div>
+              {withRoute.length === 0
+                ? <div style={{padding:'48px 24px',textAlign:'center',fontSize:'14px',color:RSP.muted}}>No GPS routes were recorded in this period.</div>
+                : <div ref={mapRef} role="img" aria-label="Map of the site showing the routes walked on patrol" style={{height:'440px',background:'#DADEE3'}} />}
+              <div style={{padding:'14px 24px',fontSize:'13px',color:RSP.muted,borderTop:`1px solid ${RSP.line}`}}>Routes are drawn from the officer's phone GPS and can drift by a few metres, especially near buildings.</div>
+            </section>
+
+            <section className="rsp-panel" aria-label="Patrols carried out" style={{flex:'2 1 360px',minWidth:0}}>
+              <div className="rsp-panelhead"><h2>Patrols carried out</h2></div>
+              {patrols.length === 0 ? <div style={{padding:'24px',fontSize:'14px',color:RSP.muted}}>No patrols in this period.</div> : (
+                <div style={{overflowX:'auto',maxHeight:'520px',overflowY:'auto'}}>
+                  <table className="rsp-table" style={{minWidth:'380px'}}>
+                    <thead><tr><th scope="col" style={{paddingLeft:'20px'}}>Date</th><th scope="col">Time</th><th scope="col">Length</th><th scope="col" style={{paddingRight:'20px'}}>Route</th></tr></thead>
+                    <tbody>
+                      {patrols.map(p => {
+                        const has = p.route.length > 0;
+                        const isSel = selected === p.id;
+                        return (
+                          <tr key={p.id} className={`${has ? 'rsp-click' : ''}${isSel ? ' rsp-selected' : ''}`} onClick={() => has && setSelected(isSel ? null : p.id)}>
+                            <td style={{paddingLeft:'20px',whiteSpace:'nowrap'}}>{portalDay(p.started_at)}</td>
+                            <td style={{whiteSpace:'nowrap'}}>{portalTime(p.started_at)} to {portalTime(p.ended_at)}</td>
+                            <td style={{whiteSpace:'nowrap',color:RSP.muted}}>{p.duration_min != null ? `${p.duration_min} min` : '—'}</td>
+                            <td style={{paddingRight:'20px',whiteSpace:'nowrap'}}>
+                              {has
+                                ? <button type="button" className="rsp-link" aria-pressed={isSel} onClick={e => { e.stopPropagation(); setSelected(isSel ? null : p.id); }}>{isSel ? 'Showing' : 'Show on map'}</button>
+                                : <span style={{color:RSP.muted}}>Not recorded</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+    </>
   );
 }
 
@@ -613,7 +873,7 @@ function PortalAssignmentInstructions({ token, site }) {
 
       {/* Approval form */}
       {showApprove && (
-        <div className="card" style={{marginBottom:'1rem',borderLeft:'3px solid #1a52a8',padding:'1rem'}}>
+        <div className="card" style={{marginBottom:'1rem',borderLeft:'3px solid #14171C',padding:'1rem'}}>
           <div style={{fontWeight:600,marginBottom:'0.75rem'}}>Confirm Approval</div>
           {error && <div className="alert alert-danger" style={{marginBottom:'0.75rem'}}>{error}</div>}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0.75rem',marginBottom:'0.75rem'}}>
@@ -653,7 +913,7 @@ function PortalAssignmentInstructions({ token, site }) {
         {(ai.sections || []).map((sec, i) => (
           <div key={i} className="card">
             <div style={{fontWeight:600,marginBottom:'0.375rem'}}>
-              <span style={{color:'#1a52a8',marginRight:'0.375rem'}}>{i + 1}.</span>{sec.title}
+              <span style={{color:'#14171C',marginRight:'0.375rem'}}>{i + 1}.</span>{sec.title}
             </div>
             <div style={{fontSize:'0.875rem',color:'#374151',whiteSpace:'pre-line',lineHeight:1.6}}>{sec.content}</div>
           </div>
@@ -709,7 +969,7 @@ function PortalRiskAssessments({ token }) {
             <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',cursor:'pointer'}} onClick={() => setExpanded(expanded === ra.id ? null : ra.id)}>
               <div style={{flex:1}}>
                 <div style={{display:'flex',alignItems:'center',gap:'0.5rem',marginBottom:'0.25rem'}}>
-                  <span style={{fontWeight:700,color:'#1a52a8',fontSize:'0.8125rem'}}>{ra.reference_number}</span>
+                  <span style={{fontWeight:700,color:'#14171C',fontSize:'0.8125rem'}}>{ra.reference_number}</span>
                   <span style={{fontSize:'0.6875rem',padding:'2px 6px',borderRadius:'3px',fontWeight:700,color:levelColor(ra.overall_risk_level),background:`${levelColor(ra.overall_risk_level)}10`,border:`1px solid ${levelColor(ra.overall_risk_level)}30`}}>
                     {ra.overall_risk_level || 'Unrated'}
                   </span>
@@ -785,7 +1045,7 @@ function PortalSiteCodes({ token }) {
             {codes.map(c => (
               <tr key={c.id} style={{borderBottom:'1px solid #f1f5f9'}}>
                 <td style={{padding:'0.625rem 0.75rem',fontWeight:600}}>{c.label}</td>
-                <td style={{padding:'0.625rem 0.75rem',fontFamily:'monospace',fontSize:'0.9375rem',fontWeight:700,color:'#1a52a8',letterSpacing:'0.1em'}}>{c.code}</td>
+                <td style={{padding:'0.625rem 0.75rem',fontFamily:'monospace',fontSize:'0.9375rem',fontWeight:700,color:'#14171C',letterSpacing:'0.1em'}}>{c.code}</td>
                 <td style={{padding:'0.625rem 0.75rem',color:'#6b7280'}}>{c.code_type || '—'}</td>
                 <td style={{padding:'0.625rem 0.75rem',color:'#6b7280',fontSize:'0.8125rem'}}>{c.notes || '—'}</td>
               </tr>
@@ -925,14 +1185,14 @@ function PortalExpectedVisitors({ token }) {
   const past = bookings.filter(b => b.rolled_status === 'Completed' || b.rolled_status === 'Cancelled');
   const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—';
   const statusBadge = (s) => {
-    const colors = { 'Upcoming': { bg: 'rgba(26,82,168,0.1)', c: '#1a52a8' }, 'Upcoming (partly arrived)': { bg: 'rgba(26,82,168,0.1)', c: '#1a52a8' }, 'On site': { bg: 'rgba(16,185,129,0.1)', c: '#10b981' }, 'Completed': { bg: '#f1f5f9', c: '#64748b' }, 'Cancelled': { bg: '#fef2f2', c: '#9ca3af' } };
+    const colors = { 'Upcoming': { bg: 'rgba(26,82,168,0.1)', c: '#14171C' }, 'Upcoming (partly arrived)': { bg: 'rgba(26,82,168,0.1)', c: '#14171C' }, 'On site': { bg: 'rgba(16,185,129,0.1)', c: '#10b981' }, 'Completed': { bg: '#f1f5f9', c: '#64748b' }, 'Cancelled': { bg: '#fef2f2', c: '#9ca3af' } };
     const col = colors[s] || colors['Completed'];
     return <span style={{fontSize:'0.6875rem',fontWeight:600,padding:'0.125rem 0.5rem',borderRadius:'999px',background:col.bg,color:col.c,whiteSpace:'nowrap'}}>{s}</span>;
   };
 
   function BookingCard({ b, actions }) {
     return (
-      <div className="card" style={{marginBottom:'0.625rem',borderLeft: b.rolled_status === 'Cancelled' ? '3px solid #e2e8f0' : b.rolled_status.startsWith('Upcoming') ? '3px solid #1a52a8' : b.rolled_status === 'On site' ? '3px solid #10b981' : '3px solid #e2e8f0'}}>
+      <div className="card" style={{marginBottom:'0.625rem',borderLeft: b.rolled_status === 'Cancelled' ? '3px solid #e2e8f0' : b.rolled_status.startsWith('Upcoming') ? '3px solid #14171C' : b.rolled_status === 'On site' ? '3px solid #10b981' : '3px solid #e2e8f0'}}>
         <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:'0.75rem'}}>
           <div style={{flex:1}}>
             <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{b.visitor_name}</div>
@@ -949,7 +1209,7 @@ function PortalExpectedVisitors({ token }) {
         </div>
         {actions && (
           <div style={{display:'flex',gap:'0.5rem',marginTop:'0.75rem',paddingTop:'0.75rem',borderTop:'1px solid var(--border)'}}>
-            <button onClick={() => setEditBooking(b)} style={{fontSize:'0.75rem',color:'#1a52a8',background:'none',border:'1px solid #dbeafe',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Edit</button>
+            <button onClick={() => setEditBooking(b)} style={{fontSize:'0.75rem',color:'#14171C',background:'none',border:'1px solid #E3E6EA',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Edit</button>
             <button onClick={() => setCancelConfirm(b)} style={{fontSize:'0.75rem',color:'#dc2626',background:'none',border:'1px solid #fecaca',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Cancel</button>
           </div>
         )}
@@ -1171,11 +1431,11 @@ function PortalDistributionList({ token }) {
       ) : (
         <div style={{display:'flex',flexDirection:'column',gap:'0.625rem'}}>
           {recipients.map(r => (
-            <div key={r.id} className="card" style={{borderLeft:'3px solid #1a52a8'}}>
+            <div key={r.id} className="card" style={{borderLeft:'3px solid #14171C'}}>
               <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:'0.75rem'}}>
                 <div style={{flex:1}}>
                   {r.name && <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{r.name}</div>}
-                  <div style={{fontSize:'0.875rem',marginTop:r.name?'0.125rem':0}}><a href={`mailto:${r.email}`} style={{color:'#1a52a8',textDecoration:'none'}}>{r.email}</a></div>
+                  <div style={{fontSize:'0.875rem',marginTop:r.name?'0.125rem':0}}><a href={`mailto:${r.email}`} style={{color:'#14171C',textDecoration:'none'}}>{r.email}</a></div>
                   {r.unit_ref && <div style={{fontSize:'0.8125rem',color:'var(--text-3)',marginTop:'0.125rem'}}>{r.unit_ref}</div>}
                 </div>
                 {removeConfirm === r.id ? (
@@ -1290,14 +1550,14 @@ function PortalTenantDirectory({ token }) {
             const contacts = (t.contacts || []).sort((a, b) => (a.position || 99) - (b.position || 99));
             const isInactive = t.status === 'vacant' || t.status === 'void';
             return (
-              <div key={t.id} className="card" style={{borderLeft: isInactive ? '3px solid #e2e8f0' : '3px solid #1a52a8'}}>
+              <div key={t.id} className="card" style={{borderLeft: isInactive ? '3px solid #e2e8f0' : '3px solid #14171C'}}>
                 <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:'0.75rem'}}>
                   <div style={{flex:1}}>
-                    {t.unit_ref && <div style={{fontSize:'0.8125rem',fontFamily:'monospace',fontWeight:700,color:'#1a52a8'}}>{t.unit_ref}</div>}
+                    {t.unit_ref && <div style={{fontSize:'0.8125rem',fontFamily:'monospace',fontWeight:700,color:'#14171C'}}>{t.unit_ref}</div>}
                     <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{t.tenant_name}</div>
                     {isInactive && <span style={{fontSize:'0.6875rem',fontWeight:600,padding:'0.125rem 0.375rem',borderRadius:'4px',background:'#f1f5f9',color:'#94a3b8',textTransform:'uppercase',marginTop:'0.125rem',display:'inline-block'}}>{t.status}</span>}
                   </div>
-                  <button onClick={() => setEditTenant(t)} style={{fontSize:'0.75rem',color:'#1a52a8',background:'none',border:'1px solid #dbeafe',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Edit</button>
+                  <button onClick={() => setEditTenant(t)} style={{fontSize:'0.75rem',color:'#14171C',background:'none',border:'1px solid #E3E6EA',borderRadius:'6px',padding:'0.25rem 0.625rem',cursor:'pointer',fontWeight:600}}>Edit</button>
                 </div>
                 {contacts.length === 0 ? (
                   <div style={{fontSize:'0.8125rem',color:'var(--text-3)',marginTop:'0.5rem'}}>No contacts on file</div>
@@ -1312,7 +1572,7 @@ function PortalTenantDirectory({ token }) {
                         </div>
                         <div style={{display:'flex',gap:'0.75rem',marginTop:'0.25rem',flexWrap:'wrap'}}>
                           {c.phone && <a href={`tel:${formatTelPortal(c.phone)}`} style={{fontSize:'0.8125rem',color:'#10b981',textDecoration:'none',fontFamily:'monospace',fontWeight:600}}>📞 {c.phone}</a>}
-                          {c.email && <a href={`mailto:${c.email}`} style={{fontSize:'0.8125rem',color:'#1a52a8',textDecoration:'none'}}>✉ {c.email}</a>}
+                          {c.email && <a href={`mailto:${c.email}`} style={{fontSize:'0.8125rem',color:'#14171C',textDecoration:'none'}}>✉ {c.email}</a>}
                         </div>
                         {c.notes && <div style={{fontSize:'0.75rem',color:'#94a3b8',marginTop:'0.125rem'}}>{c.notes}</div>}
                       </div>

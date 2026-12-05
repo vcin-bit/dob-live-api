@@ -402,6 +402,7 @@ export const api = {
     auth: (site_id, pin) => request('/api/portal/auth', { method: 'POST', body: JSON.stringify({ site_id, pin }) }),
     summary: (token) => request('/api/portal/summary', { headers: { Authorization: `Bearer ${token}` } }),
     logs: (token, params = {}) => request(`/api/portal/logs?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${token}` } }),
+    patrols: (token, params = {}) => request(`/api/portal/patrols?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${token}` } }),
     alerts: (token, params = {}) => request(`/api/portal/alerts?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${token}` } }),
     raiseAlert: (token, data) => request('/api/portal/alerts', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) }),
     updateAlert: (token, id, data) => request(`/api/portal/alerts/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) }),
