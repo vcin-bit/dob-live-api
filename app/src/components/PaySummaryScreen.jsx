@@ -14,6 +14,10 @@ function fmtHours(n) {
   return Number(n || 0).toFixed(2);
 }
 
+function fmtRate(n) {
+  return n === null || n === undefined ? 'No rate set' : `£${Number(n).toFixed(2)}`;
+}
+
 function monthValue(year, month) {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
@@ -46,14 +50,14 @@ function csvCell(v) {
 }
 
 function downloadCsv(data, month) {
-  const rows = [['Staff member', 'Employee no.', 'Site', 'Shifts', 'Hours', 'Pay (£)']];
+  const rows = [['Staff member', 'Employee no.', 'Site', 'Hourly rate (£)', 'Shifts', 'Hours', 'Pay (£)', 'Bank holiday pay included (£)']];
   for (const o of data.officers) {
     for (const s of o.sites) {
-      rows.push([o.officer_name, o.employee_number || '', s.site_name, s.shifts, fmtHours(s.hours), Number(s.pay).toFixed(2)]);
+      rows.push([o.officer_name, o.employee_number || '', s.site_name, s.pay_rate == null ? 'No rate set' : Number(s.pay_rate).toFixed(2), s.shifts, fmtHours(s.hours), Number(s.pay).toFixed(2), s.bh_pay ? Number(s.bh_pay).toFixed(2) : '']);
     }
-    rows.push([o.officer_name, o.employee_number || '', 'TOTAL', o.shifts, fmtHours(o.hours), Number(o.pay).toFixed(2)]);
+    rows.push([o.officer_name, o.employee_number || '', 'TOTAL', '', o.shifts, fmtHours(o.hours), Number(o.pay).toFixed(2), '']);
   }
-  rows.push(['ALL STAFF', '', 'GRAND TOTAL', data.total_shifts, fmtHours(data.total_hours), Number(data.total_pay).toFixed(2)]);
+  rows.push(['ALL STAFF', '', 'GRAND TOTAL', '', data.total_shifts, fmtHours(data.total_hours), Number(data.total_pay).toFixed(2), '']);
   // Leading BOM so Excel reads the £ sign correctly.
   const blob = new Blob(['\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -95,6 +99,7 @@ function OfficerCard({ officer }) {
           <thead>
             <tr>
               <th style={th()}>Site</th>
+              <th style={th('right')}>Hourly rate</th>
               <th style={th('right')}>Shifts</th>
               <th style={th('right')}>Hours</th>
               <th style={th('right')}>Pay</th>
@@ -102,15 +107,20 @@ function OfficerCard({ officer }) {
           </thead>
           <tbody>
             {officer.sites.map(s => (
-              <tr key={s.site_id || 'none'}>
+              <tr key={`${s.site_id || 'none'}|${s.pay_rate ?? 'none'}`}>
                 <td style={td()}>{s.site_name}</td>
+                <td style={td('right', s.pay_rate == null ? { color: RED, fontWeight: 600 } : NUM)}>{fmtRate(s.pay_rate)}</td>
                 <td style={td('right', NUM)}>{s.shifts}</td>
                 <td style={td('right', NUM)}>{fmtHours(s.hours)}</td>
-                <td style={td('right', NUM)}>{fmtMoney(s.pay)}</td>
+                <td style={td('right', NUM)}>
+                  {fmtMoney(s.pay)}
+                  {s.bh_pay > 0 && <div style={{ fontSize: '0.6875rem', color: '#6b7280', fontFamily: 'inherit' }}>incl. {fmtMoney(s.bh_pay)} bank holiday</div>}
+                </td>
               </tr>
             ))}
             <tr style={{ background: '#f8fafc' }}>
               <td style={td('left', { fontWeight: 700, borderBottom: 'none' })}>Total</td>
+              <td style={td('right', { borderBottom: 'none' })}></td>
               <td style={td('right', { ...NUM, fontWeight: 700, borderBottom: 'none' })}>{officer.shifts}</td>
               <td style={td('right', { ...NUM, fontWeight: 700, borderBottom: 'none' })}>{fmtHours(officer.hours)}</td>
               <td style={td('right', { ...NUM, fontWeight: 700, borderBottom: 'none' })}>{fmtMoney(officer.pay)}</td>

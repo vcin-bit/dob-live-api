@@ -139,7 +139,8 @@ router.get('/summary', authenticate, fdOnly, async (req, res, next) => {
 });
 
 // GET /api/finance/pay-summary
-// Per-officer pay for a period, broken down by site. Rostered-hours basis (shift_pay_lines).
+// Per-officer pay for a period, broken down by site and hourly rate. Rostered-hours basis (shift_pay_lines).
+// A site appears once per pay rate so that hours x rate matches the pay shown.
 // Query params: from (required), to (required)
 router.get('/pay-summary', authenticate, fdOnly, async (req, res, next) => {
   try {
@@ -152,7 +153,7 @@ router.get('/pay-summary', authenticate, fdOnly, async (req, res, next) => {
     for (let offset = 0; ; offset += PAGE) {
       const { data, error } = await supabase
         .from('shift_pay_lines')
-        .select('id, site_id, officer_id, payable_hours, pay_amount, officer:users(first_name, last_name, employee_number), site:sites(name)')
+        .select('id, site_id, officer_id, payable_hours, pay_rate, bh_hours, bh_pay_rate, pay_amount, officer:users(first_name, last_name, employee_number), site:sites(name)')
         .eq('company_id', req.user.company_id)
         .not('officer_id', 'is', null)
         .gte('start_time', from)
@@ -182,13 +183,15 @@ router.get('/pay-summary', authenticate, fdOnly, async (req, res, next) => {
         };
       }
       const o = officerMap[r.officer_id];
-      const siteKey = r.site_id || 'none';
+      const rate = r.pay_rate === null || r.pay_rate === undefined ? null : Number(r.pay_rate);
+      const siteKey = `${r.site_id || 'none'}|${rate === null ? 'none' : rate}`;
       if (!o.siteMap[siteKey]) {
-        o.siteMap[siteKey] = { site_id: r.site_id, site_name: r.site?.name || 'No site', shifts: 0, hours: 0, pay: 0 };
+        o.siteMap[siteKey] = { site_id: r.site_id, site_name: r.site?.name || 'No site', pay_rate: rate, shifts: 0, hours: 0, pay: 0, bh_pay: 0 };
       }
       const s = o.siteMap[siteKey];
 
       s.shifts++; s.hours += hours; s.pay += pay;
+      s.bh_pay += (Number(r.bh_hours) || 0) * (Number(r.bh_pay_rate) || 0);
       o.shifts++; o.hours += hours; o.pay += pay;
       totalShifts++; totalHours += hours; totalPay += pay;
     }
@@ -199,8 +202,8 @@ router.get('/pay-summary', authenticate, fdOnly, async (req, res, next) => {
         hours: round2(o.hours),
         pay:   round2(o.pay),
         sites: Object.values(siteMap)
-          .map(s => ({ ...s, hours: round2(s.hours), pay: round2(s.pay) }))
-          .sort((a, b) => a.site_name.localeCompare(b.site_name)),
+          .map(s => ({ ...s, hours: round2(s.hours), pay: round2(s.pay), bh_pay: round2(s.bh_pay) }))
+          .sort((a, b) => a.site_name.localeCompare(b.site_name) || (a.pay_rate ?? -1) - (b.pay_rate ?? -1)),
       }))
       .sort((a, b) => a.officer_name.localeCompare(b.officer_name));
 
