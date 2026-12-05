@@ -9,6 +9,7 @@ import { DocumentsScreen, PatrolRoutesScreen, ShiftPatternsScreen, RatesScreen, 
 import { PortalSettingsModal } from './Portal';
 import { ContractsScreen } from './ContractsScreen';
 import { FinanceScreen } from './FinanceScreen';
+import { PaySummaryScreen } from './PaySummaryScreen';
 import DocumentControl from './DocumentControl';
 import { ManagerUpdatesPanel } from './CompanyUpdates';
 import { PersonnelFilesScreen } from './PersonnelFiles';
@@ -52,6 +53,7 @@ function ManagerApp({ user }) {
           <Route path="/roster"    element={<ShiftRoster user={user} />} />
           <Route path="/pnl"       element={<ProfitLoss user={user} />} />
           <Route path="/finance"   element={<FinanceScreen user={user} />} />
+          <Route path="/pay-summary" element={<PaySummaryScreen user={user} />} />
           <Route path="/docs"       element={<DocumentsScreen user={user} />} />
           <Route path="/patrols"    element={<PatrolRoutesScreen user={user} />} />
           <Route path="/patrol-history" element={<PatrolHistoryScreen user={user} />} />
@@ -228,6 +230,7 @@ function ManagerSidebar({ user, open, onClose }) {
         { to: '/pnl', icon: ChartBarIcon, label: 'P&L Dashboard' },
         { to: '/contracts', icon: DocumentTextIcon, label: 'Contracts' },
         ...(['SUPER_ADMIN','FD'].includes(user.role) ? [{ to: '/finance', icon: ChartBarIcon, label: 'Finance' }] : []),
+        ...(['SUPER_ADMIN','FD'].includes(user.role) ? [{ to: '/pay-summary', icon: UsersIcon, label: 'Staff Pay Summary' }] : []),
       ]
     },
     {

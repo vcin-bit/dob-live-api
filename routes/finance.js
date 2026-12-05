@@ -138,6 +138,83 @@ router.get('/summary', authenticate, fdOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// GET /api/finance/pay-summary
+// Per-officer pay for a period, broken down by site. Rostered-hours basis (shift_pay_lines).
+// Query params: from (required), to (required)
+router.get('/pay-summary', authenticate, fdOnly, async (req, res, next) => {
+  try {
+    const { from, to } = req.query;
+    if (!from || !to) return res.status(400).json({ error: 'from and to are required' });
+
+    // Page through every pay line so a busy month is never silently cut short.
+    const PAGE = 1000;
+    const lines = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const { data, error } = await supabase
+        .from('shift_pay_lines')
+        .select('id, site_id, officer_id, payable_hours, pay_amount, officer:users(first_name, last_name, employee_number), site:sites(name)')
+        .eq('company_id', req.user.company_id)
+        .not('officer_id', 'is', null)
+        .gte('start_time', from)
+        .lte('start_time', to)
+        .order('start_time', { ascending: true })
+        .order('id', { ascending: true })
+        .range(offset, offset + PAGE - 1);
+      if (error) throw error;
+      lines.push(...data);
+      if (data.length < PAGE) break;
+    }
+
+    const officerMap = {};
+    let totalShifts = 0, totalHours = 0, totalPay = 0;
+
+    for (const r of lines) {
+      const hours = Number(r.payable_hours) || 0;
+      const pay   = Number(r.pay_amount)    || 0;
+
+      if (!officerMap[r.officer_id]) {
+        officerMap[r.officer_id] = {
+          officer_id:      r.officer_id,
+          officer_name:    r.officer ? `${r.officer.first_name || ''} ${r.officer.last_name || ''}`.trim() : 'Unknown',
+          employee_number: r.officer?.employee_number || null,
+          shifts: 0, hours: 0, pay: 0,
+          siteMap: {},
+        };
+      }
+      const o = officerMap[r.officer_id];
+      const siteKey = r.site_id || 'none';
+      if (!o.siteMap[siteKey]) {
+        o.siteMap[siteKey] = { site_id: r.site_id, site_name: r.site?.name || 'No site', shifts: 0, hours: 0, pay: 0 };
+      }
+      const s = o.siteMap[siteKey];
+
+      s.shifts++; s.hours += hours; s.pay += pay;
+      o.shifts++; o.hours += hours; o.pay += pay;
+      totalShifts++; totalHours += hours; totalPay += pay;
+    }
+
+    const officers = Object.values(officerMap)
+      .map(({ siteMap, ...o }) => ({
+        ...o,
+        hours: round2(o.hours),
+        pay:   round2(o.pay),
+        sites: Object.values(siteMap)
+          .map(s => ({ ...s, hours: round2(s.hours), pay: round2(s.pay) }))
+          .sort((a, b) => a.site_name.localeCompare(b.site_name)),
+      }))
+      .sort((a, b) => a.officer_name.localeCompare(b.officer_name));
+
+    res.json({
+      data: {
+        officers,
+        total_shifts: totalShifts,
+        total_hours:  round2(totalHours),
+        total_pay:    round2(totalPay),
+      },
+    });
+  } catch (err) { next(err); }
+});
+
 // GET /api/finance/variances
 // Returns shifts where |variance_hours| >= 15 min, or past shifts with missing clockings.
 // Query params: from (required), to (required), site_id, officer_id
