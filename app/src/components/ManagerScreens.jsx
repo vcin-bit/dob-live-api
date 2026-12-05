@@ -1562,6 +1562,7 @@ function PatrolDetailModal({ log, onClose }) {
         {(() => {
           const allMedia = [
             ...(td.media || []),
+            ...(session?.photos || []).map(ph => ({ url: ph.url, type: 'image/jpeg', name: ph.note || 'patrol-photo' })),
             ...(td.photo_url ? [{ url: td.photo_url, type: 'image/jpeg', name: 'checkpoint-photo' }] : []),
             ...(session?.checkpoints_completed || []).flatMap(cp => [
               ...(cp.media || []),
@@ -3482,6 +3483,7 @@ function PatrolSessionModal({ session, onClose }) {
   const checkpoints = session.checkpoints_completed || [];
   const allMedia = [
     ...(session.media || []),
+    ...(session.photos || []).map(ph => ({ url: ph.url, type: 'image/jpeg', name: ph.note || 'patrol-photo' })),
     ...checkpoints.flatMap(cp => [
       ...(cp.media || []),
       ...(cp.photo_url ? [{ url: cp.photo_url, type: 'image/jpeg', name: cp.name || 'photo' }] : []),

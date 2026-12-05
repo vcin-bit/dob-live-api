@@ -14,9 +14,105 @@ async function fetchW3W(lat, lng) {
   } catch { return null; }
 }
 
+// Stamps the date, time, site and GPS position onto a patrol photo, like a timestamp
+// camera app, and shrinks it so it uploads quickly on a weak signal.
+async function stampPhoto(file, siteName, pos, takenAt) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    const lines = [
+      takenAt.toLocaleString('en-GB', { weekday:'short', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', timeZone:'Europe/London' }),
+      siteName || '',
+      pos ? `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}${pos.accuracy ? ` (±${Math.round(pos.accuracy)}m)` : ''}` : 'No GPS fix',
+    ].filter(Boolean);
+    const fs = Math.max(16, Math.round(w / 36));
+    const pad = Math.round(fs * 0.6), lh = Math.round(fs * 1.3);
+    const boxH = lines.length * lh + pad * 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, h - boxH, w, boxH);
+    ctx.font = `600 ${fs}px -apple-system, 'Segoe UI', Arial, sans-serif`;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#fff';
+    lines.forEach((t, i) => ctx.fillText(t, w - pad, h - pad - (lines.length - 1 - i) * lh));
+    return await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not process photo'))), 'image/jpeg', 0.82));
+  } finally { URL.revokeObjectURL(url); }
+}
+
 export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   const navigate = useNavigate();
   const watchRef = useRef(null);
+
+  // ── Patrol photos: snap, stamp, and upload without leaving the patrol ──
+  const photoInputRef = useRef(null);
+  const photoQueueRef = useRef([]);      // photos saved by the officer but not yet uploaded
+  const photoWorkingRef = useRef(false);
+  const [photoDraft, setPhotoDraft] = useState(null); // { blob, preview, takenAt, pos }
+  const [photoNote, setPhotoNote] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoStats, setPhotoStats] = useState({ saved: 0, waiting: 0 });
+
+  async function processPhotoQueue() {
+    if (photoWorkingRef.current) return;
+    photoWorkingRef.current = true;
+    try {
+      // One at a time, oldest first. A failure leaves the photo queued for the next retry.
+      while (photoQueueRef.current.length) {
+        const item = photoQueueRef.current[0];
+        try {
+          if (!item.url) {
+            const API = import.meta.env.VITE_API_URL || 'https://dob-live-api.onrender.com';
+            const token = await window.__clerkGetToken?.() || '';
+            const fd = new FormData(); fd.append('file', item.blob, `patrol-${Date.now()}.jpg`);
+            const r = await fetch(`${API}/api/patrols/media/upload`, { method: 'POST', body: fd, headers: { Authorization: `Bearer ${token}` } });
+            if (!r.ok) throw new Error(`Upload failed: ${r.status}`);
+            const d = await r.json();
+            if (!d.url) throw new Error('Upload failed');
+            item.url = d.url;
+          }
+          await api.patrols.addPhoto(item.sessionId, { url: item.url, taken_at: item.takenAt, lat: item.pos?.lat, lng: item.pos?.lng, note: item.note });
+          photoQueueRef.current.shift();
+          setPhotoStats(s => ({ saved: s.saved + 1, waiting: photoQueueRef.current.length }));
+        } catch (err) { console.error('Patrol photo upload failed, will retry:', err.message); break; }
+      }
+    } finally { photoWorkingRef.current = false; }
+  }
+
+  // Retry anything still waiting (for example after a patch of no signal)
+  useEffect(() => {
+    const t = setInterval(() => { if (photoQueueRef.current.length) processPhotoQueue(); }, 15000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function onPhotoPicked(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const takenAt = new Date();
+      const pos = currentPos ? { ...currentPos } : null;
+      const blob = await stampPhoto(file, site?.name, pos, takenAt);
+      setPhotoNote('');
+      setPhotoDraft({ blob, preview: URL.createObjectURL(blob), takenAt, pos });
+    } catch (err) { alert('Could not read that photo. Please try again.'); }
+    finally { setPhotoBusy(false); }
+  }
+
+  function closePhotoDraft() {
+    if (photoDraft?.preview) URL.revokeObjectURL(photoDraft.preview);
+    setPhotoDraft(null); setPhotoNote('');
+  }
+
+  function savePhoto() {
+    if (!photoDraft || !session?.id) return;
+    photoQueueRef.current.push({ sessionId: session.id, blob: photoDraft.blob, takenAt: photoDraft.takenAt.toISOString(), pos: photoDraft.pos, note: photoNote.trim(), url: null });
+    setPhotoStats(s => ({ ...s, waiting: photoQueueRef.current.length }));
+    closePhotoDraft();
+    processPhotoQueue();
+  }
 
   const [allRoutes, setAllRoutes] = useState([]);
   const [route, setRoute] = useState(null);
@@ -167,6 +263,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
           const activeSession = activeRes.value.data;
           setSession(activeSession);
           setPatrolStarted(true);
+          setPhotoStats(s => ({ ...s, saved: (activeSession.photos || []).length }));
           // Restore completed checkpoints from session
           const completed = (activeSession.checkpoints_completed || []).map(c => c.checkpoint_id).filter(Boolean);
           setCompletedCps(completed);
@@ -206,6 +303,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
       const res = await api.patrols.startSession(site.id, route?.id);
       setSession(res.data);
       setPatrolStarted(true);
+      setPhotoStats({ saved: 0, waiting: photoQueueRef.current.length });
       setCompletedCps([]);
       setShowNextCpGuide(true);
     } catch (e) { alert('Could not start patrol: ' + e.message); }
@@ -221,6 +319,13 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   }
 
   async function endPatrol() {
+    // Photos still uploading would be lost when this screen closes — give them a chance first.
+    if (photoQueueRef.current.length) {
+      await processPhotoQueue();
+      const left = photoQueueRef.current.length;
+      if (left && !window.confirm(`${left} photo${left > 1 ? 's have' : ' has'} not uploaded yet, probably because of poor signal.\n\nIf you end the patrol now ${left > 1 ? 'they' : 'it'} will be lost.\n\nEnd the patrol anyway?`)) { setShowEndConfirm(false); return; }
+      photoQueueRef.current = [];
+    }
     try { if (session?.id) await api.patrols.endSession(session.id); }
     catch (e) { console.error('End patrol failed:', e.message); }
     setPatrolStarted(false); setSession(null); setShowEndConfirm(false); setCompletedCps([]);
@@ -404,6 +509,15 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
                 ✓ REACHED: {nextCp.name}
               </button>
             )}
+            <button disabled={photoBusy} onClick={() => photoInputRef.current?.click()}
+              style={{width:'100%',padding:'15px',background:'rgba(255,255,255,0.08)',border:'1.5px solid rgba(255,255,255,0.35)',borderRadius:'10px',color:'#fff',fontSize:'14px',fontWeight:700,cursor:photoBusy?'default':'pointer',marginBottom:'8px'}}>
+              {photoBusy ? 'PREPARING PHOTO…' : `📷 PHOTO${photoStats.saved ? ` · ${photoStats.saved} saved` : ''}`}
+            </button>
+            {photoStats.waiting > 0 && (
+              <div style={{fontSize:'11px',color:'#fbbf24',textAlign:'center',marginBottom:'8px'}}>
+                {photoStats.waiting} photo{photoStats.waiting > 1 ? 's' : ''} uploading — keep this screen open
+              </div>
+            )}
             <div style={{display:'flex',gap:'8px',marginBottom:'8px'}}>
               <button disabled={checkpointSaving} onClick={() => setShowCheckpointModal(true)}
                 style={{flex:1,padding:'13px',background:checkpointSaving?'rgba(74,222,128,0.12)':'rgba(59,130,246,0.12)',border:`1.5px solid ${checkpointSaving?'rgba(74,222,128,0.35)':'rgba(59,130,246,0.35)'}`,borderRadius:'10px',color:checkpointSaving?'#4ade80':'#60a5fa',fontSize:'12px',fontWeight:700,cursor:checkpointSaving?'default':'pointer'}}>
@@ -486,6 +600,22 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
           )}
         </div>
       </div>
+
+      {/* Patrol photo: camera input and the confirm sheet */}
+      {createPortal(<input ref={photoInputRef} type="file" accept="image/*" capture="environment" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={onPhotoPicked} />, document.body)}
+      {photoDraft && (
+        <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.85)',zIndex:9999,display:'flex',alignItems:'flex-end',justifyContent:'center'}}>
+          <div style={{background:'#0f1929',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'16px 16px 0 0',padding:'1rem',width:'100%',maxWidth:'480px',maxHeight:'92vh',overflowY:'auto'}}>
+            <img src={photoDraft.preview} alt="Photo just taken" style={{width:'100%',maxHeight:'52vh',objectFit:'contain',borderRadius:'10px',background:'#000',marginBottom:'10px'}} />
+            <input value={photoNote} onChange={e => setPhotoNote(e.target.value)} maxLength={300} placeholder="Note (optional) — e.g. rear fire door secure"
+              style={{width:'100%',boxSizing:'border-box',background:'rgba(255,255,255,0.05)',border:'1.5px solid rgba(255,255,255,0.12)',borderRadius:'8px',padding:'12px',fontSize:'14px',color:'#fff',marginBottom:'10px',fontFamily:'inherit'}} />
+            <div style={{display:'flex',gap:'8px'}}>
+              <button onClick={closePhotoDraft} style={{flex:1,padding:'14px',background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'10px',color:'rgba(255,255,255,0.7)',fontSize:'14px',fontWeight:600,cursor:'pointer'}}>Discard</button>
+              <button onClick={savePhoto} style={{flex:2,padding:'14px',background:'#16a34a',border:'none',borderRadius:'10px',color:'#fff',fontSize:'15px',fontWeight:700,cursor:'pointer'}}>SAVE PHOTO</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       {showEndConfirm && (

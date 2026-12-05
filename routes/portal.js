@@ -195,7 +195,7 @@ router.get('/patrols', portalAuth, async (req, res, next) => {
 
     const { data, error } = await supabase
       .from('patrol_sessions')
-      .select('id, started_at, ended_at, gps_trail, checkpoints_completed, officer:users(first_name, last_name)')
+      .select('id, started_at, ended_at, gps_trail, checkpoints_completed, photos, officer:users(first_name, last_name)')
       .eq('site_id', site_id)
       .eq('status', 'completed')
       .gte('started_at', from.toISOString())
@@ -224,6 +224,9 @@ router.get('/patrols', portalAuth, async (req, res, next) => {
         // Two or three points is only a start and end fix, not a walked route.
         route: route.length >= 5 ? route : [],
         checkpoints,
+        photos: (Array.isArray(p.photos) ? p.photos : [])
+          .filter(ph => typeof ph?.url === 'string' && ph.url.startsWith('https://'))
+          .map(ph => ({ url: ph.url, ts: ph.ts || null, lat: ph.lat ?? null, lng: ph.lng ?? null, note: ph.note || null })),
       };
     });
 

@@ -779,6 +779,23 @@ function PortalPatrols({ token }) {
                 ? <div style={{padding:'48px 24px',textAlign:'center',fontSize:'14px',color:RSP.muted}}>No GPS routes were recorded in this period.</div>
                 : <div ref={mapRef} role="img" aria-label="Map of the site showing the routes walked on patrol" style={{height:'440px',background:'#DADEE3'}} />}
               <div style={{padding:'14px 24px',fontSize:'13px',color:RSP.muted,borderTop:`1px solid ${RSP.line}`}}>Routes are drawn from the officer's phone GPS and can drift by a few metres, especially near buildings.</div>
+              {(() => {
+                const sel = patrols.find(p => p.id === selected);
+                if (!sel || !(sel.photos || []).length) return null;
+                return (
+                  <div style={{padding:'16px 24px 20px',borderTop:`1px solid ${RSP.line}`}}>
+                    <h3 style={{fontSize:'14px',fontWeight:600,marginBottom:'10px'}}>Photos from this patrol ({sel.photos.length})</h3>
+                    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(130px,1fr))',gap:'10px'}}>
+                      {sel.photos.map((ph, i) => (
+                        <a key={i} href={ph.url} target="_blank" rel="noreferrer" aria-label={`Open photo ${i + 1}`} style={{textDecoration:'none',color:'inherit'}}>
+                          <img src={ph.url} alt="" loading="lazy" style={{width:'100%',aspectRatio:'1 / 1',objectFit:'cover',borderRadius:'6px',border:`1px solid ${RSP.line}`,display:'block'}} />
+                          <div style={{fontSize:'12px',color:RSP.muted,marginTop:'4px',lineHeight:1.4}}>{ph.ts ? portalTime(ph.ts) : ''}{ph.note ? ` · ${ph.note}` : ''}</div>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </section>
 
             <section className="rsp-panel" aria-label="Patrols carried out" style={{flex:'2 1 360px',minWidth:0}}>
@@ -786,16 +803,23 @@ function PortalPatrols({ token }) {
               {patrols.length === 0 ? <div style={{padding:'24px',fontSize:'14px',color:RSP.muted}}>No patrols in this period.</div> : (
                 <div style={{overflowX:'auto',maxHeight:'520px',overflowY:'auto'}}>
                   <table className="rsp-table" style={{minWidth:'380px'}}>
-                    <thead><tr><th scope="col" style={{paddingLeft:'20px'}}>Date</th><th scope="col">Time</th><th scope="col">Length</th><th scope="col" style={{paddingRight:'20px'}}>Route</th></tr></thead>
+                    <thead><tr><th scope="col" style={{paddingLeft:'20px'}}>Date</th><th scope="col">Time</th><th scope="col">Length</th><th scope="col">Photos</th><th scope="col" style={{paddingRight:'20px'}}>Route</th></tr></thead>
                     <tbody>
                       {patrols.map(p => {
                         const has = p.route.length > 0;
+                        const nPhotos = (p.photos || []).length;
+                        const canOpen = has || nPhotos > 0;
                         const isSel = selected === p.id;
                         return (
-                          <tr key={p.id} className={`${has ? 'rsp-click' : ''}${isSel ? ' rsp-selected' : ''}`} onClick={() => has && setSelected(isSel ? null : p.id)}>
+                          <tr key={p.id} className={`${canOpen ? 'rsp-click' : ''}${isSel ? ' rsp-selected' : ''}`} onClick={() => canOpen && setSelected(isSel ? null : p.id)}>
                             <td style={{paddingLeft:'20px',whiteSpace:'nowrap'}}>{portalDay(p.started_at)}</td>
                             <td style={{whiteSpace:'nowrap'}}>{portalTime(p.started_at)} to {portalTime(p.ended_at)}</td>
                             <td style={{whiteSpace:'nowrap',color:RSP.muted}}>{p.duration_min != null ? `${p.duration_min} min` : '—'}</td>
+                            <td style={{whiteSpace:'nowrap'}}>
+                              {nPhotos > 0
+                                ? <button type="button" className="rsp-link" aria-pressed={isSel} onClick={e => { e.stopPropagation(); setSelected(isSel ? null : p.id); }}>{nPhotos}</button>
+                                : <span style={{color:RSP.muted}}>—</span>}
+                            </td>
                             <td style={{paddingRight:'20px',whiteSpace:'nowrap'}}>
                               {has
                                 ? <button type="button" className="rsp-link" aria-pressed={isSel} onClick={e => { e.stopPropagation(); setSelected(isSel ? null : p.id); }}>{isSel ? 'Showing' : 'Show on map'}</button>

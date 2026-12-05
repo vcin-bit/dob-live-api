@@ -174,6 +174,38 @@ router.patch('/sessions/:id/checkpoint', authenticate, async (req, res, next) =>
   } catch (err) { next(err); }
 });
 
+// POST /api/patrols/sessions/:id/photos — attach a photo taken during the patrol
+// The image is uploaded first through /media/upload; this records it against the patrol.
+router.post('/sessions/:id/photos', authenticate, async (req, res, next) => {
+  try {
+    const { url, taken_at, lat, lng, note } = req.body;
+    if (typeof url !== 'string' || !url.startsWith('https://') || !url.includes('/storage/v1/object/public/patrol-media/')) {
+      return res.status(400).json({ error: 'Photo must be uploaded first' });
+    }
+    const { data: session, error: fetchErr } = await supabase
+      .from('patrol_sessions')
+      .select('id, officer_id, photos')
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id)
+      .single();
+    if (fetchErr || !session) return res.status(404).json({ error: 'Patrol not found' });
+    if (req.user.role === 'OFFICER' && session.officer_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+
+    const num = v => (typeof v === 'number' && isFinite(v) ? v : null);
+    const ts = taken_at && !isNaN(new Date(taken_at)) ? new Date(taken_at).toISOString() : new Date().toISOString();
+    const photos = Array.isArray(session.photos) ? session.photos : [];
+    if (photos.some(p => p.url === url)) return res.json({ success: true, count: photos.length }); // retry of a photo already saved
+    photos.push({
+      url, ts, lat: num(lat), lng: num(lng),
+      note: String(note || '').trim().slice(0, 300) || null,
+      by: `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim(),
+    });
+    const { error } = await supabase.from('patrol_sessions').update({ photos }).eq('id', req.params.id).eq('company_id', req.user.company_id);
+    if (error) throw error;
+    res.json({ success: true, count: photos.length });
+  } catch (err) { next(err); }
+});
+
 // POST /api/patrols/sessions/:id/end
 router.post('/sessions/:id/end', authenticate, async (req, res, next) => {
   try {
