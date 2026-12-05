@@ -117,6 +117,22 @@ function PortalLogBadge({ type }) {
   );
 }
 
+// The short heading a client sees for an entry: what kind of thing happened.
+// The officer's full report sits behind it and opens when the entry is selected.
+function portalHeadline(l) {
+  let t = (l.title || '').trim().replace(/^incident\s*[—–-]\s*/i, '');
+  if (!t || /^(other|incident)$/i.test(t)) {
+    const d = (l.description || '').trim();
+    t = d.length > 90 ? d.slice(0, 90).replace(/\s+\S*$/, '') + '…' : d;
+  }
+  if (t && t === t.toUpperCase()) t = t.charAt(0) + t.slice(1).toLowerCase();
+  return t || '—';
+}
+function portalHasReport(l) {
+  const d = (l.description || '').trim();
+  return !!d && d.replace(/[.\s]+$/, '').toLowerCase() !== portalHeadline(l).replace(/[.…\s]+$/, '').toLowerCase();
+}
+
 function portalDay(iso) {
   const tz = { timeZone:'Europe/London' };
   const d = new Date(iso);
@@ -358,7 +374,7 @@ function PortalDashboard({ session, onLogout }) {
                           <tr key={l.id}>
                             <td style={{paddingLeft:'24px',whiteSpace:'nowrap',color:RSP.muted}}>{portalDay(l.occurred_at)} {portalTime(l.occurred_at)}</td>
                             <td><PortalLogBadge type={l.log_type} /></td>
-                            <td style={{paddingRight:'24px'}}><div style={{display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{l.description || l.title || '—'}</div></td>
+                            <td style={{paddingRight:'24px',fontWeight:500}}>{portalHeadline(l)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -508,7 +524,7 @@ function PortalDashboard({ session, onLogout }) {
                   </div>
                 </div>
                 <section className="rsp-panel" aria-label="Occurrence book entries">
-                  <div className="rsp-panelhead"><h2>{filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}</h2><span style={{fontSize:'13px',color:RSP.muted}}>Select an entry to read it in full</span></div>
+                  <div className="rsp-panelhead"><h2>{filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}</h2><span style={{fontSize:'13px',color:RSP.muted}}>Select an entry to read the officer's full report</span></div>
                   {filtered.length === 0 ? <div style={{padding:'24px',fontSize:'14px',color:RSP.muted}}>No entries for this period.</div> : (
                     <div style={{overflowX:'auto'}}>
                       <table className="rsp-table" style={{minWidth:'620px'}}>
@@ -523,7 +539,10 @@ function PortalDashboard({ session, onLogout }) {
                                 <td><PortalLogBadge type={l.log_type} /></td>
                                 <td>
                                   <button type="button" aria-expanded={open} onClick={e => { e.stopPropagation(); setOpenLog(open ? null : l.id); }} style={{background:'none',border:'none',padding:0,font:'inherit',color:'inherit',textAlign:'left',cursor:'pointer',width:'100%'}}>
-                                    <div style={open ? {whiteSpace:'pre-wrap',lineHeight:1.6} : {display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{l.description || l.title || '—'}</div>
+                                    <div style={{fontWeight:600}}>{portalHeadline(l)}</div>
+                                    {portalHasReport(l) && (open
+                                      ? <div style={{whiteSpace:'pre-wrap',lineHeight:1.6,marginTop:'8px',color:'#3A424D'}}>{l.description}</div>
+                                      : <div style={{fontSize:'13px',color:RSP.red,fontWeight:600,marginTop:'2px'}}>View report</div>)}
                                   </button>
                                 </td>
                                 <td style={{paddingRight:'24px',whiteSpace:'nowrap',color:RSP.muted}}>{l.officer ? `${l.officer.first_name} ${l.officer.last_name}` : '—'}</td>
