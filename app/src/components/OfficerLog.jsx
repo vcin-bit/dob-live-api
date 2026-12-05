@@ -22,8 +22,8 @@ const ROUTINE = [
   { key:'CCTV_CHECK',      label:'CCTV PATROL',          sub:'Camera review' },
   { key:'WELFARE_CHECK',   label:'WELFARE CHECK',        sub:'Officer welfare' },
   { key:'HANDOVER',        label:'HANDOVER',             sub:'Shift handover' },
-  { key:'GENERAL',         label:'GENERAL',              sub:'Observation · Note' },
-  { key:'OTHER',           label:'OTHER',                sub:'Anything else' },
+  { key:'MANAGEMENT_VISIT', label:'MANAGEMENT VISIT',    sub:'Manager or director on site' },
+  { key:'GENERAL_INFO',    label:'OCCURRENCE',           sub:'Something happened · Nothing wrong' },
 ];
 const SUB_TYPES = {
   INCIDENT:    ['THEFT','FIGHT/ASSAULT','TRESPASS','VANDALISM','SUSPICIOUS PERSON','DRUG-RELATED','VERBAL ABUSE','OTHER'],
@@ -208,8 +208,8 @@ function LogEntryScreen({ user, site, shift }) {
         <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
           <div style={{width:'3px',height:'24px',background:'#3b82f6',borderRadius:'2px'}} />
           <div>
-            <div style={{fontSize:'14px',fontWeight:700,color:'#3b82f6',letterSpacing:'0.02em'}}>GENERAL INFO</div>
-            <div style={{fontSize:'9px',color:'rgba(255,255,255,0.3)',marginTop:'1px'}}>Record non-incident occurrences</div>
+            <div style={{fontSize:'14px',fontWeight:700,color:'#3b82f6',letterSpacing:'0.02em'}}>OCCURRENCE</div>
+            <div style={{fontSize:'9px',color:'rgba(255,255,255,0.3)',marginTop:'1px'}}>Something happened, nothing went wrong</div>
           </div>
         </div>
         <button onClick={() => navigate('/')} style={{background:'none',border:'none',color:'rgba(255,255,255,0.4)',fontSize:'0.8125rem',cursor:'pointer'}}>Cancel</button>
@@ -254,12 +254,12 @@ function LogEntryScreen({ user, site, shift }) {
             occurred_at: new Date().toISOString(),
             ...(form.media.length ? { type_data: { media: form.media } } : {}),
           });
-          navigate('/', { state: { message: 'Info logged' } });
+          navigate('/', { state: { message: 'Occurrence logged' } });
         } catch (e) { setError(e.message); }
         finally { setSubmitting(false); }
       }} disabled={submitting || !form.description.trim()}
         style={S.btn(!form.description.trim() ? '#333' : '#1a52a8')}>
-        {submitting ? 'LOGGING...' : 'LOG INFO'}
+        {submitting ? 'LOGGING...' : 'LOG OCCURRENCE'}
       </button>
     </div>
   );
@@ -939,6 +939,13 @@ function LogEntryScreen({ user, site, shift }) {
 
       {error && <div style={{background:'rgba(239,68,68,0.1)',border:'1px solid rgba(239,68,68,0.3)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#ef4444',marginBottom:'12px'}}>{error}</div>}
 
+      {/* What counts as an incident */}
+      {form.log_type === 'INCIDENT' && (
+        <div style={{marginBottom:'14px',padding:'10px 12px',background:'rgba(239,68,68,0.06)',border:'1px solid rgba(239,68,68,0.2)',borderRadius:'8px',fontSize:'12px',lineHeight:1.5,color:'rgba(255,255,255,0.6)'}}>
+          An incident is a <strong style={{color:'#ef4444'}}>crime, damage, threat, injury or security breach</strong>. Visitors, engineers, managers on site and routine alarm follow-ups are not incidents.
+        </div>
+      )}
+
       {/* Sub-type pills */}
       {SUB_TYPES[form.log_type] && (
         <div style={{marginBottom:'14px'}}>
@@ -946,6 +953,22 @@ function LogEntryScreen({ user, site, shift }) {
           <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
             {SUB_TYPES[form.log_type].map(s => (
               <button key={s} onClick={() => f('sub_type', form.sub_type===s?'':s)} style={S.pill(form.sub_type===s)}>{s}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* "Other" incident: check it really is an incident */}
+      {form.log_type === 'INCIDENT' && form.sub_type === 'OTHER' && (
+        <div style={{marginBottom:'14px',padding:'12px',background:'rgba(251,191,36,0.08)',border:'1.5px solid rgba(251,191,36,0.35)',borderRadius:'10px'}}>
+          <div style={{fontSize:'13px',fontWeight:700,color:'#fbbf24',marginBottom:'4px'}}>Is this really an incident?</div>
+          <div style={{fontSize:'12px',lineHeight:1.5,color:'rgba(255,255,255,0.55)',marginBottom:'10px'}}>If nothing went wrong, log it as one of these instead. What you have typed is kept.</div>
+          <div style={{display:'flex',gap:'6px',flexWrap:'wrap'}}>
+            {[{k:'GENERAL_INFO',l:'OCCURRENCE'},{k:'ALARM',l:'ALARM'},{k:'MANAGEMENT_VISIT',l:'MANAGEMENT VISIT'}].map(o => (
+              <button key={o.k} type="button" onClick={() => { f('log_type', o.k); f('sub_type', ''); }}
+                style={{flex:'1 1 auto',padding:'10px 12px',background:'rgba(251,191,36,0.12)',border:'1.5px solid rgba(251,191,36,0.4)',borderRadius:'8px',fontSize:'12px',fontWeight:700,color:'#fbbf24',cursor:'pointer',letterSpacing:'0.04em'}}>
+                {o.l}
+              </button>
             ))}
           </div>
         </div>

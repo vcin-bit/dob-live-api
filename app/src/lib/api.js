@@ -184,6 +184,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+    recategorise: (id, log_type) => request(`/api/logs/${id}/recategorise`, {
+      method: 'POST',
+      body: JSON.stringify({ log_type }),
+    }),
     comments: (id) => request(`/api/logs/${id}/comments`),
     addComment: (id, comment) => request(`/api/logs/${id}/comments`, {
       method: 'POST',

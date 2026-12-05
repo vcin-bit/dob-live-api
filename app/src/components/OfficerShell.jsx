@@ -782,7 +782,13 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
             Visitor / Contractor
           </Link>
           <Link to="/log?type=GENERAL_INFO" onClick={() => setShowLogMenu(false)} style={{display:'flex',alignItems:'center',justifyContent:'center',gap:'0.375rem',padding:'0.75rem',background:'rgba(255,255,255,0.04)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',color:'rgba(255,255,255,0.6)',fontSize:'0.8125rem',fontWeight:700,textDecoration:'none'}}>
-            Gen Info
+            Occurrence
+          </Link>
+          <Link to="/log?type=ALARM" onClick={() => setShowLogMenu(false)} style={{display:'flex',alignItems:'center',justifyContent:'center',gap:'0.375rem',padding:'0.75rem',background:'rgba(251,191,36,0.1)',border:'1px solid rgba(251,191,36,0.3)',borderRadius:'8px',color:'#fbbf24',fontSize:'0.8125rem',fontWeight:700,textDecoration:'none'}}>
+            Alarm
+          </Link>
+          <Link to="/log?type=MANAGEMENT_VISIT" onClick={() => setShowLogMenu(false)} style={{display:'flex',alignItems:'center',justifyContent:'center',gap:'0.375rem',padding:'0.75rem',background:'rgba(255,255,255,0.04)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',color:'rgba(255,255,255,0.6)',fontSize:'0.8125rem',fontWeight:700,textDecoration:'none'}}>
+            Management Visit
           </Link>
         </div>
       )}

@@ -1001,7 +1001,7 @@ function LogReview({ user }) {
           </select>
           <select className="input" style={{width:'130px'}} value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
             <option value="">All types</option>
-            {logTypes.map(t => <option key={t} value={t}>{t.charAt(0)+t.slice(1).toLowerCase().replace(/_/g,' ')}</option>)}
+            {logTypes.map(t => <option key={t} value={t}>{t === 'GENERAL' ? 'Occurrence' : t.charAt(0)+t.slice(1).toLowerCase().replace(/_/g,' ')}</option>)}
           </select>
           <select className="input" style={{width:'140px'}} value={officerFilter} onChange={e => setOfficerFilter(e.target.value)}>
             <option value="">All officers</option>
@@ -1036,7 +1036,7 @@ function LogReview({ user }) {
                     {' '}
                     {new Date(log.occurred_at).toLocaleTimeString('en-GB', {hour:'2-digit',minute:'2-digit'})}
                   </td>
-                  <td><span className={`badge ${typeColors[log.log_type] || 'badge-neutral'}`}>{log.log_type}</span></td>
+                  <td><span className={`badge ${typeColors[log.log_type] || 'badge-neutral'}`}>{log.log_type === 'GENERAL' ? 'OCCURRENCE' : log.log_type}</span></td>
                   <td style={{fontWeight:500,maxWidth:'240px'}}>
                     <div style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{log.title || '—'}</div>
                     {log.type_data?.duress && <div style={{fontSize:'0.6875rem',fontWeight:700,color:'#ef4444',background:'rgba(239,68,68,0.15)',display:'inline-block',padding:'1px 6px',borderRadius:'3px',marginBottom:'2px'}}>🚨 DURESS</div>}
@@ -1056,7 +1056,8 @@ function LogReview({ user }) {
     {selectedLog && (
       selectedLog.log_type === 'PATROL' && selectedLog.type_data?.patrol_session_id
         ? <PatrolDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
-        : <LogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
+        : <LogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)}
+            onUpdated={updated => { setLogs(prev => prev.map(l => l.id === updated.id ? updated : l)); setSelectedLog(updated); }} />
     )}
     </div>
   );
@@ -1118,16 +1119,38 @@ function ManagerLogCard({ log }) {
 }
 
 // ── Log Detail Modal (non-patrol logs) ───────────────────────────────────────
-function LogDetailModal({ log, onClose }) {
+const RECATEGORISE_OPTIONS = [
+  ['GENERAL','Occurrence'], ['INCIDENT','Incident'], ['ALARM','Alarm'], ['MANAGEMENT_VISIT','Management visit'],
+  ['VISITOR','Visitor / contractor'], ['ACCESS_CONTROL','Access control'], ['MAINTENANCE','Maintenance'],
+  ['HEALTH_SAFETY','Health & safety'], ['VEHICLE_CHECK','Vehicle'], ['FIRE_ALARM','Fire / evacuation'], ['EMERGENCY','Emergency'],
+];
+
+function LogDetailModal({ log: initialLog, onClose, onUpdated }) {
   const typeColors = { INCIDENT:'badge-danger', ALARM:'badge-warning', PATROL:'badge-blue', GENERAL:'badge-neutral' };
+  const [log, setLog] = useState(initialLog);
   const td = log.type_data || {};
   const media = td.media || [];
   const [lightbox, setLightbox] = useState(null);
+  const [newType, setNewType] = useState('');
+  const [recatSaving, setRecatSaving] = useState(false);
+  const [recatError, setRecatError] = useState(null);
+
+  async function recategorise() {
+    if (!newType) return;
+    setRecatSaving(true); setRecatError(null);
+    try {
+      const res = await api.logs.recategorise(log.id, newType);
+      setLog(res.data);
+      setNewType('');
+      onUpdated?.(res.data);
+    } catch (e) { setRecatError(e.message); }
+    finally { setRecatSaving(false); }
+  }
 
   const fmtDateTime = t => t ? new Date(t).toLocaleString('en-GB', { weekday:'short', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', timeZone:'Europe/London' }) : '—';
 
   // Collect any extra type_data fields worth showing
-  const skipKeys = ['media','patrol_session_id','checkpoint','photo_url'];
+  const skipKeys = ['media','patrol_session_id','checkpoint','photo_url','recategorised'];
   const extraFields = Object.entries(td).filter(([k]) => !skipKeys.includes(k) && td[k] != null && td[k] !== '');
 
   return (
@@ -1136,9 +1159,27 @@ function LogDetailModal({ log, onClose }) {
         <div className="modal-header">
           <div style={{display:'flex',alignItems:'center',gap:'0.5rem'}}>
             <div className="modal-title">{log.title || 'Log Entry'}</div>
-            <span className={`badge ${typeColors[log.log_type]||'badge-neutral'}`}>{log.log_type}</span>
+            <span className={`badge ${typeColors[log.log_type]||'badge-neutral'}`}>{log.log_type === 'GENERAL' ? 'OCCURRENCE' : log.log_type}</span>
           </div>
           <button className="modal-close" onClick={onClose}>×</button>
+        </div>
+
+        {/* Change category */}
+        <div style={{marginBottom:'1rem',padding:'0.625rem 0.75rem',border:'1px solid var(--border)',borderRadius:'6px'}}>
+          <div style={{display:'flex',gap:'0.5rem',alignItems:'center',flexWrap:'wrap'}}>
+            <label htmlFor="log-recategorise" style={{fontSize:'0.8125rem',fontWeight:600,color:'var(--text-2)'}}>Wrong category?</label>
+            <select id="log-recategorise" className="input" style={{width:'200px'}} value={newType} onChange={e => setNewType(e.target.value)}>
+              <option value="">Change to...</option>
+              {RECATEGORISE_OPTIONS.filter(([k]) => k !== log.log_type).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+            <button className="btn btn-primary btn-sm" onClick={recategorise} disabled={!newType || recatSaving}>{recatSaving ? 'Saving...' : 'Change category'}</button>
+          </div>
+          {recatError && <div style={{fontSize:'0.8125rem',color:'#dc2626',marginTop:'0.375rem'}}>{recatError}</div>}
+          {td.recategorised && (
+            <div style={{fontSize:'0.75rem',color:'var(--text-3)',marginTop:'0.375rem'}}>
+              Originally logged as {td.recategorised.from === 'GENERAL' ? 'OCCURRENCE' : String(td.recategorised.from).replace(/_/g,' ')}. Changed by {td.recategorised.by || 'a manager'} on {fmtDateTime(td.recategorised.at)}.
+            </div>
+          )}
         </div>
 
         {/* Meta */}

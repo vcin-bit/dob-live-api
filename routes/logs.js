@@ -213,6 +213,62 @@ router.patch('/:id', authenticate, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// POST /api/logs/:id/recategorise — managers only
+// Moves a log entry to a different category (e.g. an "incident" that was really an occurrence).
+// The officer's description is never touched; the change is recorded in type_data.recategorised.
+const RECATEGORISE_TYPES = ['INCIDENT','ALARM','FIRE_ALARM','EMERGENCY','GENERAL','MANAGEMENT_VISIT','VISITOR','ACCESS_CONTROL','MAINTENANCE','HEALTH_SAFETY','VEHICLE_CHECK','PATROL','CCTV_CHECK','WELFARE_CHECK','HANDOVER','MEDICAL'];
+const RECATEGORISE_TITLES = { GENERAL: 'OCCURRENCE', FIRE_ALARM: 'FIRE / EVACUATION' };
+
+router.post('/:id/recategorise', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'), async (req, res, next) => {
+  try {
+    const { log_type } = req.body;
+    if (!RECATEGORISE_TYPES.includes(log_type)) return res.status(400).json({ error: 'Unknown category' });
+
+    const { data: existing, error: fetchError } = await supabase
+      .from('occurrence_logs')
+      .select('id, log_type, title, type_data')
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id)
+      .single();
+    if (fetchError || !existing) return res.status(404).json({ error: 'Log not found' });
+    if (existing.log_type === log_type) return res.status(400).json({ error: 'Log is already in that category' });
+
+    // Only replace titles the app generated from the old category (e.g. "INCIDENT — OTHER").
+    // A title the officer wrote themselves is left alone.
+    const oldLabel = existing.log_type.replace(/_/g, ' ').toLowerCase();
+    const oldTitle = (existing.title || '').trim().toLowerCase();
+    const autoTitle = !oldTitle || oldTitle === oldLabel || oldTitle.startsWith(`${oldLabel} —`) || oldTitle.startsWith(`${oldLabel} -`);
+    const title = autoTitle ? (RECATEGORISE_TITLES[log_type] || log_type.replace(/_/g, ' ')) : existing.title;
+
+    const td = existing.type_data || {};
+    const type_data = {
+      ...td,
+      recategorised: {
+        // Keep the category the officer originally chose, even after several changes.
+        from: td.recategorised?.from || existing.log_type,
+        by: `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim(),
+        at: new Date().toISOString(),
+      },
+    };
+
+    const { data, error } = await supabase
+      .from('occurrence_logs')
+      .update({ log_type, title, type_data, updated_at: new Date().toISOString() })
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id)
+      .select(`
+        *,
+        officer:users!occurrence_logs_officer_id_fkey(id, first_name, last_name),
+        site:sites(id, name),
+        photos:occurrence_log_photos(id, storage_path, file_name)
+      `)
+      .single();
+    if (error) throw error;
+
+    res.json({ data });
+  } catch (err) { next(err); }
+});
+
 // DELETE /api/logs/:id — managers only
 router.delete('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'), async (req, res, next) => {
   try {
