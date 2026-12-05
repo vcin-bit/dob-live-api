@@ -23,8 +23,20 @@ function portalAuth(req, res, next) {
   }
 }
 
+// Wrong-PIN limit, counted per site: ten wrong PINs locks that site's sign-in for
+// 15 minutes, so a PIN cannot be found by trying every combination.
+const pinLimiter = require('express-rate-limit')({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: req => `portal-pin:${String(req.body?.site_id || 'none').slice(0, 64)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many incorrect PIN attempts. Please wait 15 minutes and try again.' },
+});
+
 // ── POST /api/portal/auth — PIN login ──────────────────────────────────────
-router.post('/auth', async (req, res, next) => {
+router.post('/auth', pinLimiter, async (req, res, next) => {
   try {
     const { site_id, pin } = req.body;
     if (!site_id || !pin) return res.status(400).json({ error: 'site_id and pin required' });
@@ -316,16 +328,27 @@ router.put('/settings/:site_id', authenticate, requireRole('SUPER_ADMIN', 'COMPA
   } catch (err) { next(err); }
 });
 
-// ── GET /api/portal/site-list — public list of portal-enabled sites ────────
-router.get('/sites', async (req, res, next) => {
+// ── GET /api/portal/sites — retired ────────────────────────────────────────
+// This used to list every portal-enabled site publicly, which showed each client
+// the names of the others. Clients now sign in through their own site link.
+router.get('/sites', (req, res) => {
+  res.json({ data: [] });
+});
+
+// ── GET /api/portal/site/:id — the one site a private portal link points at ─
+router.get('/site/:id', async (req, res, next) => {
   try {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+      return res.status(404).json({ error: 'Portal link not recognised' });
+    }
     const { data, error } = await supabase
       .from('sites')
-      .select('id, name, client_name, company:companies(name)')
-      .eq('client_portal_enabled', true)
-      .order('name');
+      .select('id, name, client_name, client_portal_enabled, company:companies(name)')
+      .eq('id', req.params.id)
+      .maybeSingle();
     if (error) throw error;
-    res.json({ data: (data || []).map(({ company, ...s }) => ({ ...s, provider: company?.name || null })) });
+    if (!data || !data.client_portal_enabled) return res.status(404).json({ error: 'Portal link not recognised' });
+    res.json({ data: { id: data.id, name: data.name, client_name: data.client_name, provider: data.company?.name || null } });
   } catch (err) { next(err); }
 });
 

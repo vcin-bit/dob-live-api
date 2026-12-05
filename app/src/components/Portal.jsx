@@ -11,6 +11,10 @@ import {
 } from '@heroicons/react/24/outline';
 
 function PortalApp() {
+  // Each client has their own link, /portal/<site id>, so nobody sees a list of sites.
+  const location = useLocation();
+  const linkSiteId = (location.pathname.match(/\/portal\/([0-9a-f-]{36})/i) || [])[1] || null;
+
   const [session, setSession] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('portal_session')); } catch { return null; }
   });
@@ -18,6 +22,8 @@ function PortalApp() {
   function login(token, site, company) {
     const s = { token, site, company };
     sessionStorage.setItem('portal_session', JSON.stringify(s));
+    // Remember which site this device uses, so signing out returns to its own PIN screen.
+    try { localStorage.setItem('portal_site', site.id); } catch {}
     setSession(s);
   }
 
@@ -26,8 +32,12 @@ function PortalApp() {
     setSession(null);
   }
 
-  if (!session) return <PortalLogin onLogin={login} />;
-  return <PortalDashboard session={session} onLogout={logout} />;
+  // A link for a different site than the one signed in to asks for that site's PIN.
+  const active = session && (!linkSiteId || session.site?.id === linkSiteId) ? session : null;
+  let rememberedSite = null;
+  try { rememberedSite = localStorage.getItem('portal_site'); } catch {}
+  if (!active) return <PortalLogin onLogin={login} siteId={linkSiteId || session?.site?.id || rememberedSite || null} />;
+  return <PortalDashboard session={active} onLogout={logout} />;
 }
 
 // ── Portal look and feel ─────────────────────────────────────────────────────
@@ -149,31 +159,33 @@ function portalTime(iso) {
 }
 function londonDate(d) { return d.toLocaleDateString('en-CA', { timeZone:'Europe/London' }); }
 
-function PortalLogin({ onLogin }) {
+function PortalLogin({ onLogin, siteId }) {
   usePortalAssets();
-  const [sites, setSites] = useState([]);
-  const [siteId, setSiteId] = useState('');
+  const [site, setSite] = useState(null);
+  const [lookup, setLookup] = useState(siteId ? 'loading' : 'none'); // loading | ready | none
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    api.portal.sites().then(r => setSites(r.data || [])).catch(() => {});
-  }, []);
-
-  // Show the provider's name when every listed site belongs to the same provider.
-  const providers = [...new Set(sites.map(s => s.provider).filter(Boolean))];
-  const provider = providers.length === 1 ? providers[0] : null;
+    if (!siteId) { setLookup('none'); return; }
+    let stale = false;
+    setLookup('loading');
+    api.portal.site(siteId)
+      .then(r => { if (!stale) { setSite(r.data); setLookup('ready'); } })
+      .catch(() => { if (!stale) setLookup('none'); });
+    return () => { stale = true; };
+  }, [siteId]);
 
   async function submit(e) {
     e.preventDefault();
-    if (!siteId || !pin) { setError('Select a site and enter your PIN'); return; }
+    if (!pin) { setError('Enter your PIN'); return; }
     setLoading(true); setError(null);
     try {
-      const r = await api.portal.auth(siteId, pin);
+      const r = await api.portal.auth(site.id, pin);
       onLogin(r.token, r.site, r.company || null);
     } catch (err) {
-      setError('Incorrect PIN or access not enabled for this site');
+      setError(err.status === 429 ? 'Too many incorrect attempts. Please wait 15 minutes and try again.' : 'Incorrect PIN. Please check it and try again.');
     } finally {
       setLoading(false);
     }
@@ -183,29 +195,34 @@ function PortalLogin({ onLogin }) {
     <div className="rsp" style={{display:'flex',alignItems:'center',justifyContent:'center',padding:'1rem'}}>
       <div style={{width:'100%',maxWidth:'420px'}}>
         <div style={{background:RSP.ink,borderRadius:'8px 8px 0 0',padding:'28px 32px'}}>
-          <PortalWordmark name={provider} size={28} />
+          <PortalWordmark name={site?.provider} size={28} />
           <div style={{fontSize:'12px',letterSpacing:'0.14em',textTransform:'uppercase',color:'#9AA3AF',marginTop:'6px'}}>Client Portal</div>
         </div>
         <div style={{background:'#fff',border:`1px solid ${RSP.line}`,borderTop:'none',borderRadius:'0 0 8px 8px',padding:'28px 32px 32px'}}>
-          <h1 style={{fontSize:'18px',fontWeight:600,marginBottom:'4px'}}>Sign in to your site</h1>
-          <p style={{fontSize:'14px',color:RSP.muted,marginBottom:'20px'}}>Choose your site and enter the PIN provided by your security team.</p>
-          {error && <div className="alert alert-danger" style={{marginBottom:'1rem'}}>{error}</div>}
-          <form onSubmit={submit}>
-            <div className="field">
-              <label className="label" htmlFor="portal-site">Site</label>
-              <select id="portal-site" className="input" style={{minHeight:'44px'}} value={siteId} onChange={e => setSiteId(e.target.value)} required>
-                <option value="">Select your site...</option>
-                {sites.map(s => <option key={s.id} value={s.id}>{s.name}{s.client_name ? ` — ${s.client_name}` : ''}</option>)}
-              </select>
-            </div>
-            <div className="field">
-              <label className="label" htmlFor="portal-pin">PIN</label>
-              <input id="portal-pin" type="password" inputMode="numeric" autoComplete="off" className="input" value={pin} onChange={e => setPin(e.target.value)} placeholder="Enter site PIN" required maxLength={10} style={{letterSpacing:'0.2em',fontSize:'1.25rem',minHeight:'44px'}} />
-            </div>
-            <button type="submit" className="btn btn-primary" style={{width:'100%',marginTop:'0.5rem',minHeight:'46px',fontSize:'15px'}} disabled={loading}>
-              {loading ? 'Signing in...' : 'Sign in'}
-            </button>
-          </form>
+          {lookup === 'loading' && <div style={{display:'flex',justifyContent:'center',padding:'2rem'}}><div className="spinner" /></div>}
+          {lookup === 'none' && (
+            <>
+              <h1 style={{fontSize:'18px',fontWeight:600,marginBottom:'8px'}}>Use your personal portal link</h1>
+              <p style={{fontSize:'14px',color:RSP.muted,lineHeight:1.6}}>Your security team sent you a link to this portal for your site. Please open that link to sign in. If you cannot find it, contact your security team and they will send it again.</p>
+            </>
+          )}
+          {lookup === 'ready' && site && (
+            <>
+              <div style={{fontSize:'12px',letterSpacing:'0.12em',textTransform:'uppercase',color:RSP.muted}}>{site.client_name || 'Your site'}</div>
+              <h1 style={{fontFamily:RSP_HEAD,fontSize:'26px',fontWeight:600,textTransform:'uppercase',lineHeight:1.2,margin:'2px 0 6px'}}>{site.name}</h1>
+              <p style={{fontSize:'14px',color:RSP.muted,marginBottom:'20px'}}>Enter the PIN provided by your security team.</p>
+              {error && <div className="alert alert-danger" style={{marginBottom:'1rem'}}>{error}</div>}
+              <form onSubmit={submit}>
+                <div className="field">
+                  <label className="label" htmlFor="portal-pin">PIN</label>
+                  <input id="portal-pin" type="password" inputMode="numeric" autoComplete="off" autoFocus className="input" value={pin} onChange={e => setPin(e.target.value)} placeholder="Enter site PIN" required maxLength={10} style={{letterSpacing:'0.2em',fontSize:'1.25rem',minHeight:'44px'}} />
+                </div>
+                <button type="submit" className="btn btn-primary" style={{width:'100%',marginTop:'0.5rem',minHeight:'46px',fontSize:'15px'}} disabled={loading}>
+                  {loading ? 'Signing in...' : 'Sign in'}
+                </button>
+              </form>
+            </>
+          )}
         </div>
         <div style={{textAlign:'center',marginTop:'16px',fontSize:'13px',color:RSP.muted}}>
           Need help signing in? Contact your security team.<br />Powered by DOB Live
@@ -1783,7 +1800,11 @@ function PortalSettingsModal({ site, onClose, onSaved }) {
             </div>
             <div className="field"><label className="label">Contact Email</label><input type="email" className="input" value={form.client_contact_email} onChange={e=>f('client_contact_email',e.target.value)} /></div>
             <div className="alert alert-warning" style={{marginTop:'0.5rem'}}>
-              Share the site PIN with your client contact. They access the portal at <strong>app.doblive.co.uk/portal</strong>
+              Send your client contact this site's own portal link and the PIN. The link opens this site only, with no list of other sites.
+              <div style={{marginTop:'0.5rem',display:'flex',gap:'0.5rem',alignItems:'center',flexWrap:'wrap'}}>
+                <code style={{fontSize:'0.75rem',wordBreak:'break-all'}}>{`https://app.doblive.co.uk/portal/${site.id}`}</code>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={e => { navigator.clipboard?.writeText(`https://app.doblive.co.uk/portal/${site.id}`); e.currentTarget.textContent = 'Copied'; }}>Copy link</button>
+              </div>
             </div>
           </>
         )}

@@ -340,6 +340,12 @@ function PortalManagement({ user }) {
                     {s.client_portal_enabled ? <span style={{color:'#10b981',fontWeight:600}}>Portal active</span> : <span style={{color:'var(--text-3)'}}>Portal off</span>}
                     {s.client_portal_pin && <span style={{marginLeft:'0.75rem',color:'var(--text-3)'}}>PIN: {s.client_portal_pin}</span>}
                   </div>
+                  {s.client_portal_enabled && (
+                    <div style={{fontSize:'0.75rem',color:'var(--text-3)',marginTop:'0.375rem',display:'flex',gap:'0.5rem',alignItems:'center',flexWrap:'wrap'}}>
+                      <span style={{wordBreak:'break-all'}}>{`https://app.doblive.co.uk/portal/${s.id}`}</span>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={e => { navigator.clipboard?.writeText(`https://app.doblive.co.uk/portal/${s.id}`); e.currentTarget.textContent = 'Copied'; }}>Copy link</button>
+                    </div>
+                  )}
                 </div>
                 <button className="btn btn-ghost btn-sm" onClick={() => setEditSite(s)}>Settings</button>
               </div>

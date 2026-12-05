@@ -403,6 +403,7 @@ export const api = {
 
   portal: {
     sites: () => request('/api/portal/sites'),
+    site: (id) => request(`/api/portal/site/${id}`),
     auth: (site_id, pin) => request('/api/portal/auth', { method: 'POST', body: JSON.stringify({ site_id, pin }) }),
     summary: (token) => request('/api/portal/summary', { headers: { Authorization: `Bearer ${token}` } }),
     logs: (token, params = {}) => request(`/api/portal/logs?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${token}` } }),
