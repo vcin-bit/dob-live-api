@@ -7,6 +7,7 @@ import RiskAssessmentList from './RiskAssessmentList';
 import RosterCalendar from './RosterCalendar';
 import { PortalSettingsModal } from './Portal';
 import { LOG_TYPES, LOG_TYPE_CONFIG, formatDateTime, getRelativeTime } from '../lib/constants';
+import { compressImage, isImage } from '../lib/imageUtils';
 import {
   HomeIcon, ClipboardDocumentListIcon, MapPinIcon, ClockIcon,
   UserGroupIcon, Cog6ToothIcon, PlusIcon, ArrowRightOnRectangleIcon,
@@ -1135,6 +1136,35 @@ function LogDetailModal({ log: initialLog, onClose, onUpdated }) {
   const [recatSaving, setRecatSaving] = useState(false);
   const [recatError, setRecatError] = useState(null);
 
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const [mediaError, setMediaError] = useState(null);
+  const mediaInput = useRef(null);
+
+  // Upload the chosen photos, then attach them to this entry.
+  async function addMedia(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    setMediaUploading(true); setMediaError(null);
+    try {
+      const API = import.meta.env.VITE_API_URL || 'https://dob-live-api.onrender.com';
+      const token = await window.__clerkGetToken?.() || '';
+      const uploaded = [];
+      for (const raw of files) {
+        const file = isImage(raw) ? await compressImage(raw, 1600, 0.8) : raw;
+        const fd = new FormData(); fd.append('file', file);
+        const r = await fetch(`${API}/api/patrols/media/upload`, { method: 'POST', body: fd, headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) throw new Error(`Upload failed for ${raw.name}`);
+        const d = await r.json();
+        uploaded.push({ url: d.url, name: raw.name, type: raw.type });
+      }
+      const res = await api.logs.addMedia(log.id, uploaded);
+      setLog(res.data);
+      onUpdated?.(res.data);
+    } catch (err) { setMediaError(err.message); }
+    finally { setMediaUploading(false); }
+  }
+
   async function recategorise() {
     if (!newType) return;
     setRecatSaving(true); setRecatError(null);
@@ -1279,6 +1309,13 @@ function LogDetailModal({ log: initialLog, onClose, onUpdated }) {
         )}
 
         {/* Photos */}
+        <div style={{marginBottom:'1rem'}}>
+          <div style={{display:'flex',alignItems:'center',gap:'0.75rem',flexWrap:'wrap'}}>
+            <input ref={mediaInput} type="file" accept="image/*,video/*" multiple style={{display:'none'}} onChange={addMedia} />
+            <button className="btn btn-secondary btn-sm" onClick={() => mediaInput.current?.click()} disabled={mediaUploading}>{mediaUploading ? 'Uploading...' : 'Add photos'}</button>
+            {mediaError && <span style={{fontSize:'0.8125rem',color:'#dc2626'}}>{mediaError}</span>}
+          </div>
+        </div>
         {media.length > 0 && (
           <div style={{marginBottom:'1rem'}}>
             <div style={{fontSize:'0.75rem',fontWeight:700,color:'var(--text-3)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'0.5rem'}}>Photos / Video ({media.length})</div>

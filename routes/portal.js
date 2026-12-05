@@ -158,8 +158,16 @@ router.get('/logs', portalAuth, async (req, res, next) => {
     if (log_type) q = q.eq('log_type', log_type);
     const { data, error } = await q;
     if (error) throw error;
-    // type_data is only read to filter; it is not sent to the client.
-    res.json({ data: (data || []).filter(isClientVisibleLog).map(({ type_data, ...l }) => l) });
+    // type_data is read to filter and to pick out attached photos; the rest of it
+    // (internal fields) is not sent to the client.
+    res.json({
+      data: (data || []).filter(isClientVisibleLog).map(({ type_data, ...l }) => ({
+        ...l,
+        media: (Array.isArray(type_data?.media) ? type_data.media : [])
+          .filter(m => typeof m?.url === 'string' && m.url.startsWith('https://'))
+          .map(m => ({ url: m.url, type: m.type || '' })),
+      })),
+    });
   } catch (err) { next(err); }
 });
 

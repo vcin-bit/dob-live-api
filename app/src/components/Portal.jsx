@@ -130,6 +130,7 @@ function portalHeadline(l) {
 }
 function portalHasReport(l) {
   const d = (l.description || '').trim();
+  if ((l.media || []).length > 0) return true;
   return !!d && d.replace(/[.\s]+$/, '').toLowerCase() !== portalHeadline(l).replace(/[.…\s]+$/, '').toLowerCase();
 }
 
@@ -542,8 +543,21 @@ function PortalDashboard({ session, onLogout }) {
                                     <div style={{fontWeight:600}}>{portalHeadline(l)}</div>
                                     {portalHasReport(l) && (open
                                       ? <div style={{whiteSpace:'pre-wrap',lineHeight:1.6,marginTop:'8px',color:'#3A424D'}}>{l.description}</div>
-                                      : <div style={{fontSize:'13px',color:RSP.red,fontWeight:600,marginTop:'2px'}}>View report</div>)}
+                                      : <div style={{fontSize:'13px',color:RSP.red,fontWeight:600,marginTop:'2px'}}>View report{(l.media || []).length > 0 ? ` · ${l.media.length} photo${l.media.length > 1 ? 's' : ''}` : ''}</div>)}
                                   </button>
+                                  {open && (l.media || []).length > 0 && (
+                                    <div style={{display:'flex',flexWrap:'wrap',gap:'8px',marginTop:'12px'}}>
+                                      {l.media.map((m, i) => {
+                                        const isImg = !m.type || m.type.startsWith('image') || /\.(jpe?g|png|gif|webp)$/i.test(m.url);
+                                        return (
+                                          <a key={i} href={m.url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} aria-label={`Open ${isImg ? 'photo' : 'video'} ${i + 1}`}
+                                            style={{width:112,height:112,borderRadius:'6px',overflow:'hidden',border:`1px solid ${RSP.line}`,display:'flex',alignItems:'center',justifyContent:'center',background:'#EEF0F2',color:RSP.muted,fontSize:'13px',textDecoration:'none'}}>
+                                            {isImg ? <img src={m.url} alt="" loading="lazy" style={{width:'100%',height:'100%',objectFit:'cover'}} /> : 'Video'}
+                                          </a>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </td>
                                 <td style={{paddingRight:'24px',whiteSpace:'nowrap',color:RSP.muted}}>{l.officer ? `${l.officer.first_name} ${l.officer.last_name}` : '—'}</td>
                               </tr>

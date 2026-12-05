@@ -184,6 +184,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+    addMedia: (id, media) => request(`/api/logs/${id}/media`, {
+      method: 'POST',
+      body: JSON.stringify({ media }),
+    }),
     recategorise: (id, log_type) => request(`/api/logs/${id}/recategorise`, {
       method: 'POST',
       body: JSON.stringify({ log_type }),

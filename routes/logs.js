@@ -269,6 +269,45 @@ router.post('/:id/recategorise', authenticate, requireRole('SUPER_ADMIN', 'COMPA
   } catch (err) { next(err); }
 });
 
+// POST /api/logs/:id/media — managers only
+// Attaches photos or video already uploaded to storage to an existing log entry.
+router.post('/:id/media', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'), async (req, res, next) => {
+  try {
+    const incoming = Array.isArray(req.body.media) ? req.body.media : [];
+    const media = incoming
+      .filter(m => typeof m?.url === 'string' && m.url.startsWith('https://') && m.url.includes('/storage/v1/object/public/patrol-media/'))
+      .map(m => ({ url: m.url, name: String(m.name || '').slice(0, 200), type: String(m.type || '').slice(0, 100) }));
+    if (!media.length) return res.status(400).json({ error: 'No uploaded files to attach' });
+
+    const { data: existing, error: fetchError } = await supabase
+      .from('occurrence_logs')
+      .select('id, type_data')
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id)
+      .single();
+    if (fetchError || !existing) return res.status(404).json({ error: 'Log not found' });
+
+    const td = existing.type_data || {};
+    const type_data = { ...td, media: [...(Array.isArray(td.media) ? td.media : []), ...media] };
+
+    const { data, error } = await supabase
+      .from('occurrence_logs')
+      .update({ type_data, updated_at: new Date().toISOString() })
+      .eq('id', req.params.id)
+      .eq('company_id', req.user.company_id)
+      .select(`
+        *,
+        officer:users!occurrence_logs_officer_id_fkey(id, first_name, last_name),
+        site:sites(id, name),
+        photos:occurrence_log_photos(id, storage_path, file_name)
+      `)
+      .single();
+    if (error) throw error;
+
+    res.json({ data });
+  } catch (err) { next(err); }
+});
+
 // DELETE /api/logs/:id — managers only
 router.delete('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'), async (req, res, next) => {
   try {
