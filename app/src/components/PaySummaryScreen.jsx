@@ -18,6 +18,12 @@ function fmtRate(n) {
   return n === null || n === undefined ? 'No rate set' : `£${Number(n).toFixed(2)}`;
 }
 
+const EMPLOYMENT_LABELS = { employed: 'PAYE', self_employed: 'Self-employed', ltd_company: 'Ltd company' };
+
+function employmentLabel(status) {
+  return EMPLOYMENT_LABELS[status] || 'Status not set';
+}
+
 function monthValue(year, month) {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
@@ -50,14 +56,14 @@ function csvCell(v) {
 }
 
 function downloadCsv(data, month) {
-  const rows = [['Staff member', 'Employee no.', 'Site', 'Hourly rate (£)', 'Shifts', 'Hours', 'Pay (£)', 'Bank holiday pay included (£)']];
+  const rows = [['Staff member', 'Employee no.', 'Employment status', 'Site', 'Hourly rate (£)', 'Shifts', 'Hours', 'Pay (£)', 'Bank holiday pay included (£)']];
   for (const o of data.officers) {
     for (const s of o.sites) {
-      rows.push([o.officer_name, o.employee_number || '', s.site_name, s.pay_rate == null ? 'No rate set' : Number(s.pay_rate).toFixed(2), s.shifts, fmtHours(s.hours), Number(s.pay).toFixed(2), s.bh_pay ? Number(s.bh_pay).toFixed(2) : '']);
+      rows.push([o.officer_name, o.employee_number || '', employmentLabel(o.employment_status), s.site_name, s.pay_rate == null ? 'No rate set' : Number(s.pay_rate).toFixed(2), s.shifts, fmtHours(s.hours), Number(s.pay).toFixed(2), s.bh_pay ? Number(s.bh_pay).toFixed(2) : '']);
     }
-    rows.push([o.officer_name, o.employee_number || '', 'TOTAL', '', o.shifts, fmtHours(o.hours), Number(o.pay).toFixed(2), '']);
+    rows.push([o.officer_name, o.employee_number || '', employmentLabel(o.employment_status), 'TOTAL', '', o.shifts, fmtHours(o.hours), Number(o.pay).toFixed(2), '']);
   }
-  rows.push(['ALL STAFF', '', 'GRAND TOTAL', '', data.total_shifts, fmtHours(data.total_hours), Number(data.total_pay).toFixed(2), '']);
+  rows.push(['ALL STAFF', '', '', 'GRAND TOTAL', '', data.total_shifts, fmtHours(data.total_hours), Number(data.total_pay).toFixed(2), '']);
   // Leading BOM so Excel reads the £ sign correctly.
   const blob = new Blob(['\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -91,6 +97,9 @@ function OfficerCard({ officer }) {
         <span style={{ fontWeight: 700, fontSize: '0.9375rem', flex: 1 }}>
           {officer.officer_name}
           {officer.employee_number && <span style={{ fontWeight: 400, opacity: 0.6, marginLeft: '0.5rem', fontSize: '0.8125rem' }}>{officer.employee_number}</span>}
+        </span>
+        <span style={{ fontSize: '0.6875rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0.1875rem 0.5rem', borderRadius: '4px', whiteSpace: 'nowrap', background: EMPLOYMENT_LABELS[officer.employment_status] ? 'rgba(255,255,255,0.16)' : RED, color: '#fff' }}>
+          {employmentLabel(officer.employment_status)}
         </span>
         <span style={{ fontWeight: 700, fontSize: '0.9375rem', ...NUM }}>{fmtMoney(officer.pay)}</span>
       </div>

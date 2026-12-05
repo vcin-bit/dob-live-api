@@ -196,9 +196,23 @@ router.get('/pay-summary', authenticate, fdOnly, async (req, res, next) => {
       totalShifts++; totalHours += hours; totalPay += pay;
     }
 
+    // Employment status (PAYE / self-employed / ltd company) from each officer's HR record.
+    const statusByOfficer = {};
+    const officerIds = Object.keys(officerMap);
+    if (officerIds.length) {
+      const { data: hrRows, error: hrErr } = await supabase
+        .from('officer_hr')
+        .select('user_id, employment_status')
+        .eq('company_id', req.user.company_id)
+        .in('user_id', officerIds);
+      if (hrErr) throw hrErr;
+      for (const h of hrRows) statusByOfficer[h.user_id] = h.employment_status || null;
+    }
+
     const officers = Object.values(officerMap)
       .map(({ siteMap, ...o }) => ({
         ...o,
+        employment_status: statusByOfficer[o.officer_id] || null,
         hours: round2(o.hours),
         pay:   round2(o.pay),
         sites: Object.values(siteMap)
