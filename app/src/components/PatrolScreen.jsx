@@ -16,15 +16,19 @@ async function fetchW3W(lat, lng) {
 
 // Stamps the date, time, site and GPS position onto a patrol photo, like a timestamp
 // camera app, and shrinks it so it uploads quickly on a weak signal.
-async function stampPhoto(file, siteName, pos, takenAt) {
-  const url = URL.createObjectURL(file);
+// `source` is a frame from the in-app camera (a canvas) or a file from the phone's camera.
+async function stampPhoto(source, siteName, pos, takenAt) {
+  const fromCamera = typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement;
+  const url = fromCamera ? null : URL.createObjectURL(source);
+  let img = null, canvas = null;
   try {
-    const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
-    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
-    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    if (!fromCamera) img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
+    const sw = fromCamera ? source.width : img.naturalWidth, sh = fromCamera ? source.height : img.naturalHeight;
+    const scale = Math.min(1, 1600 / Math.max(sw, sh));
+    const w = Math.round(sw * scale), h = Math.round(sh * scale);
+    canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.drawImage(fromCamera ? source : img, 0, 0, w, h);
     const lines = [
       takenAt.toLocaleString('en-GB', { weekday:'short', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', timeZone:'Europe/London' }),
       siteName || '',
@@ -38,7 +42,93 @@ async function stampPhoto(file, siteName, pos, takenAt) {
     ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#fff';
     lines.forEach((t, i) => ctx.fillText(t, w - pad, h - pad - (lines.length - 1 - i) * lh));
     return await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not process photo'))), 'image/jpeg', 0.82));
-  } finally { URL.revokeObjectURL(url); }
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+    // Hand the picture memory back straight away. Phones were running out of memory
+    // after many photos in one patrol because the browser held on to every picture.
+    if (img) img.src = '';
+    if (fromCamera) { source.width = 0; source.height = 0; }
+    if (canvas) { canvas.width = 0; canvas.height = 0; }
+  }
+}
+
+// Camera inside the patrol screen. Opening the phone's own camera app puts DOB Live in the
+// background, and a phone short of memory then closes it and loses the photo ("Unable to
+// complete previous operation due to low memory"). Taking the photo here avoids leaving the app.
+function PatrolCamera({ onShot, onClose, onUsePhoneCamera }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [state, setState] = useState('starting'); // starting | live | blocked | failed
+  const [torchAvail, setTorchAvail] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const stop = () => { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null; };
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+      .then(stream => {
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+        streamRef.current = stream;
+        const v = videoRef.current;
+        if (v) { v.srcObject = stream; v.play().catch(() => {}); }
+        try { if (stream.getVideoTracks()[0]?.getCapabilities?.().torch) setTorchAvail(true); } catch {}
+        setState('live');
+      })
+      .catch(err => { if (!cancelled) setState(err?.name === 'NotAllowedError' ? 'blocked' : 'failed'); });
+    // The phone takes the camera away when the app is backgrounded or the screen locks
+    const onHidden = () => { if (document.visibilityState !== 'visible') onClose(); };
+    document.addEventListener('visibilitychange', onHidden);
+    return () => { cancelled = true; document.removeEventListener('visibilitychange', onHidden); stop(); };
+  }, []);
+
+  function toggleTorch() {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    const next = !torchOn;
+    track.applyConstraints({ advanced: [{ torch: next }] }).then(() => setTorchOn(next)).catch(() => setTorchAvail(false));
+  }
+
+  function shoot() {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return;
+    const frame = document.createElement('canvas'); frame.width = v.videoWidth; frame.height = v.videoHeight;
+    frame.getContext('2d').drawImage(v, 0, 0);
+    onShot(frame);
+  }
+
+  const round = { width:52, height:52, borderRadius:'50%', border:'1px solid rgba(255,255,255,0.25)', background:'rgba(255,255,255,0.1)', color:'#fff', fontSize:'20px', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' };
+  return (
+    <div style={{position:'fixed',inset:0,background:'#000',zIndex:10000,display:'flex',flexDirection:'column'}}>
+      <div style={{flex:1,minHeight:0,position:'relative',display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <video ref={videoRef} autoPlay playsInline muted style={{width:'100%',height:'100%',objectFit:'contain',display:state==='live'?'block':'none'}} />
+        {state === 'starting' && <div style={{color:'rgba(255,255,255,0.6)',fontSize:'14px'}}>Opening camera…</div>}
+        {(state === 'blocked' || state === 'failed') && (
+          <div style={{padding:'24px',textAlign:'center',maxWidth:'340px'}}>
+            <div style={{color:'#fff',fontSize:'15px',fontWeight:700,marginBottom:'8px'}}>{state === 'blocked' ? 'Camera is blocked for this app' : 'Could not open the camera here'}</div>
+            <div style={{color:'rgba(255,255,255,0.6)',fontSize:'13px',lineHeight:1.5,marginBottom:'18px'}}>
+              {state === 'blocked' ? 'Allow Camera for DOB Live in your phone settings to take photos here. For now you can use the phone camera instead.' : 'You can use the phone camera instead.'}
+            </div>
+            <button onClick={onUsePhoneCamera} style={{width:'100%',padding:'14px',background:'#16a34a',border:'none',borderRadius:'10px',color:'#fff',fontSize:'15px',fontWeight:700,cursor:'pointer'}}>USE PHONE CAMERA</button>
+          </div>
+        )}
+      </div>
+      <div style={{flexShrink:0,padding:'14px 22px calc(18px + env(safe-area-inset-bottom))',background:'#000'}}>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+          <button onClick={onClose} aria-label="Close camera" style={round}>×</button>
+          <button onClick={shoot} disabled={state !== 'live'} aria-label="Take photo"
+            style={{width:74,height:74,borderRadius:'50%',background:'#fff',border:'5px solid rgba(255,255,255,0.35)',backgroundClip:'padding-box',cursor:state==='live'?'pointer':'default',opacity:state==='live'?1:0.3}} />
+          {torchAvail
+            ? <button onClick={toggleTorch} aria-label="Torch" style={{...round, background:torchOn?'#fbbf24':round.background, color:torchOn?'#0b1222':'#fff'}}>🔦</button>
+            : <div style={{width:52}} />}
+        </div>
+        {state === 'live' && (
+          <button onClick={onUsePhoneCamera} style={{display:'block',margin:'12px auto 0',background:'none',border:'none',color:'rgba(255,255,255,0.45)',fontSize:'12px',textDecoration:'underline',cursor:'pointer'}}>
+            Use phone camera instead
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
@@ -86,19 +176,34 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
     return () => clearInterval(t);
   }, []);
 
-  async function onPhotoPicked(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const [camOpen, setCamOpen] = useState(false);
+
+  async function preparePhoto(source) {
     setPhotoBusy(true);
     try {
       const takenAt = new Date();
       const pos = currentPos ? { ...currentPos } : null;
-      const blob = await stampPhoto(file, site?.name, pos, takenAt);
+      const blob = await stampPhoto(source, site?.name, pos, takenAt);
       setPhotoNote('');
       setPhotoDraft({ blob, preview: URL.createObjectURL(blob), takenAt, pos });
     } catch (err) { alert('Could not read that photo. Please try again.'); }
     finally { setPhotoBusy(false); }
+  }
+
+  function onPhotoPicked(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) preparePhoto(file);
+  }
+
+  function onCameraShot(frame) {
+    setCamOpen(false);
+    preparePhoto(frame);
+  }
+
+  function openPhotoCamera() {
+    if (navigator.mediaDevices?.getUserMedia) setCamOpen(true);
+    else photoInputRef.current?.click();
   }
 
   function closePhotoDraft() {
@@ -509,7 +614,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
                 ✓ REACHED: {nextCp.name}
               </button>
             )}
-            <button disabled={photoBusy} onClick={() => photoInputRef.current?.click()}
+            <button disabled={photoBusy} onClick={openPhotoCamera}
               style={{width:'100%',padding:'15px',background:'rgba(255,255,255,0.08)',border:'1.5px solid rgba(255,255,255,0.35)',borderRadius:'10px',color:'#fff',fontSize:'14px',fontWeight:700,cursor:photoBusy?'default':'pointer',marginBottom:'8px'}}>
               {photoBusy ? 'PREPARING PHOTO…' : `📷 PHOTO${photoStats.saved ? ` · ${photoStats.saved} saved` : ''}`}
             </button>
@@ -603,6 +708,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
 
       {/* Patrol photo: camera input and the confirm sheet */}
       {createPortal(<input ref={photoInputRef} type="file" accept="image/*" capture="environment" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={onPhotoPicked} />, document.body)}
+      {camOpen && <PatrolCamera onShot={onCameraShot} onClose={() => setCamOpen(false)} onUsePhoneCamera={() => { setCamOpen(false); photoInputRef.current?.click(); }} />}
       {photoDraft && (
         <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.85)',zIndex:9999,display:'flex',alignItems:'flex-end',justifyContent:'center'}}>
           <div style={{background:'#0f1929',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'16px 16px 0 0',padding:'1rem',width:'100%',maxWidth:'480px',maxHeight:'92vh',overflowY:'auto'}}>
