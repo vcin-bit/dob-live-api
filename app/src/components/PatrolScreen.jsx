@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { compressImage, isImage } from '../lib/imageUtils';
+import InAppCamera, { useInAppCamera } from './InAppCamera';
 
 async function fetchW3W(lat, lng) {
   const key = import.meta.env.VITE_W3W_API_KEY;
@@ -50,85 +51,6 @@ async function stampPhoto(source, siteName, pos, takenAt) {
     if (fromCamera) { source.width = 0; source.height = 0; }
     if (canvas) { canvas.width = 0; canvas.height = 0; }
   }
-}
-
-// Camera inside the patrol screen. Opening the phone's own camera app puts DOB Live in the
-// background, and a phone short of memory then closes it and loses the photo ("Unable to
-// complete previous operation due to low memory"). Taking the photo here avoids leaving the app.
-function PatrolCamera({ onShot, onClose, onUsePhoneCamera }) {
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
-  const [state, setState] = useState('starting'); // starting | live | blocked | failed
-  const [torchAvail, setTorchAvail] = useState(false);
-  const [torchOn, setTorchOn] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const stop = () => { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null; };
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
-      .then(stream => {
-        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
-        streamRef.current = stream;
-        const v = videoRef.current;
-        if (v) { v.srcObject = stream; v.play().catch(() => {}); }
-        try { if (stream.getVideoTracks()[0]?.getCapabilities?.().torch) setTorchAvail(true); } catch {}
-        setState('live');
-      })
-      .catch(err => { if (!cancelled) setState(err?.name === 'NotAllowedError' ? 'blocked' : 'failed'); });
-    // The phone takes the camera away when the app is backgrounded or the screen locks
-    const onHidden = () => { if (document.visibilityState !== 'visible') onClose(); };
-    document.addEventListener('visibilitychange', onHidden);
-    return () => { cancelled = true; document.removeEventListener('visibilitychange', onHidden); stop(); };
-  }, []);
-
-  function toggleTorch() {
-    const track = streamRef.current?.getVideoTracks()[0];
-    if (!track) return;
-    const next = !torchOn;
-    track.applyConstraints({ advanced: [{ torch: next }] }).then(() => setTorchOn(next)).catch(() => setTorchAvail(false));
-  }
-
-  function shoot() {
-    const v = videoRef.current;
-    if (!v || !v.videoWidth) return;
-    const frame = document.createElement('canvas'); frame.width = v.videoWidth; frame.height = v.videoHeight;
-    frame.getContext('2d').drawImage(v, 0, 0);
-    onShot(frame);
-  }
-
-  const round = { width:52, height:52, borderRadius:'50%', border:'1px solid rgba(255,255,255,0.25)', background:'rgba(255,255,255,0.1)', color:'#fff', fontSize:'20px', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' };
-  return (
-    <div style={{position:'fixed',inset:0,background:'#000',zIndex:10000,display:'flex',flexDirection:'column'}}>
-      <div style={{flex:1,minHeight:0,position:'relative',display:'flex',alignItems:'center',justifyContent:'center'}}>
-        <video ref={videoRef} autoPlay playsInline muted style={{width:'100%',height:'100%',objectFit:'contain',display:state==='live'?'block':'none'}} />
-        {state === 'starting' && <div style={{color:'rgba(255,255,255,0.6)',fontSize:'14px'}}>Opening camera…</div>}
-        {(state === 'blocked' || state === 'failed') && (
-          <div style={{padding:'24px',textAlign:'center',maxWidth:'340px'}}>
-            <div style={{color:'#fff',fontSize:'15px',fontWeight:700,marginBottom:'8px'}}>{state === 'blocked' ? 'Camera is blocked for this app' : 'Could not open the camera here'}</div>
-            <div style={{color:'rgba(255,255,255,0.6)',fontSize:'13px',lineHeight:1.5,marginBottom:'18px'}}>
-              {state === 'blocked' ? 'Allow Camera for DOB Live in your phone settings to take photos here. For now you can use the phone camera instead.' : 'You can use the phone camera instead.'}
-            </div>
-            <button onClick={onUsePhoneCamera} style={{width:'100%',padding:'14px',background:'#16a34a',border:'none',borderRadius:'10px',color:'#fff',fontSize:'15px',fontWeight:700,cursor:'pointer'}}>USE PHONE CAMERA</button>
-          </div>
-        )}
-      </div>
-      <div style={{flexShrink:0,padding:'14px 22px calc(18px + env(safe-area-inset-bottom))',background:'#000'}}>
-        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
-          <button onClick={onClose} aria-label="Close camera" style={round}>×</button>
-          <button onClick={shoot} disabled={state !== 'live'} aria-label="Take photo"
-            style={{width:74,height:74,borderRadius:'50%',background:'#fff',border:'5px solid rgba(255,255,255,0.35)',backgroundClip:'padding-box',cursor:state==='live'?'pointer':'default',opacity:state==='live'?1:0.3}} />
-          {torchAvail
-            ? <button onClick={toggleTorch} aria-label="Torch" style={{...round, background:torchOn?'#fbbf24':round.background, color:torchOn?'#0b1222':'#fff'}}>🔦</button>
-            : <div style={{width:52}} />}
-        </div>
-        {state === 'live' && (
-          <button onClick={onUsePhoneCamera} style={{display:'block',margin:'12px auto 0',background:'none',border:'none',color:'rgba(255,255,255,0.45)',fontSize:'12px',textDecoration:'underline',cursor:'pointer'}}>
-            Use phone camera instead
-          </button>
-        )}
-      </div>
-    </div>
-  );
 }
 
 export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
@@ -708,7 +630,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
 
       {/* Patrol photo: camera input and the confirm sheet */}
       {createPortal(<input ref={photoInputRef} type="file" accept="image/*" capture="environment" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={onPhotoPicked} />, document.body)}
-      {camOpen && <PatrolCamera onShot={onCameraShot} onClose={() => setCamOpen(false)} onUsePhoneCamera={() => { setCamOpen(false); photoInputRef.current?.click(); }} />}
+      {camOpen && <InAppCamera onShot={onCameraShot} onClose={() => setCamOpen(false)} onUsePhoneCamera={() => { setCamOpen(false); photoInputRef.current?.click(); }} />}
       {photoDraft && (
         <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.85)',zIndex:9999,display:'flex',alignItems:'flex-end',justifyContent:'center'}}>
           <div style={{background:'#0f1929',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'16px 16px 0 0',padding:'1rem',width:'100%',maxWidth:'480px',maxHeight:'92vh',overflowY:'auto'}}>
@@ -868,6 +790,7 @@ function AddCheckpointModal({ currentPos, onSave, onClose }) {
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const photoInputRef = useRef(null);
+  const [openCamera, cameraSheet] = useInAppCamera(photoInputRef, e => handlePhoto(e));
 
   async function handlePhoto(e) {
     const rawFile = e.target.files?.[0];
@@ -926,9 +849,10 @@ function AddCheckpointModal({ currentPos, onSave, onClose }) {
                   <button onClick={() => setImageUrl('')} style={{position:'absolute',top:-6,right:-6,width:18,height:18,background:'rgba(239,68,68,0.9)',borderRadius:'50%',border:'none',color:'#fff',fontSize:'11px',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>x</button>
                 </div>
               )}
+              {cameraSheet}
               {createPortal(<input ref={photoInputRef} type="file" accept="image/*" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={handlePhoto} />, document.body)}
               {!uploading && (
-                <button type="button" onClick={() => photoInputRef.current?.click()} style={{padding:'8px 14px',background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',cursor:'pointer',fontSize:'12px',color:'rgba(255,255,255,0.5)'}}>
+                <button type="button" onClick={openCamera} style={{padding:'8px 14px',background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',cursor:'pointer',fontSize:'12px',color:'rgba(255,255,255,0.5)'}}>
                   {imageUrl ? 'Change photo' : 'Take / upload photo'}
                 </button>
               )}
@@ -962,6 +886,7 @@ function CheckpointModal({ site, session, currentPos, route, isRoutePlanner, onC
 
   const [uploadError, setUploadError] = useState('');
   const photoInputRef = useRef(null);
+  const [openCamera, cameraSheet] = useInAppCamera(photoInputRef, e => uploadPhoto(e));
   async function uploadPhoto(e) {
     const rawFile = e.target.files?.[0];
     if (!rawFile) return;
@@ -1030,9 +955,10 @@ function CheckpointModal({ site, session, currentPos, route, isRoutePlanner, onC
                   <button onClick={() => setPhotoUrl('')} style={{position:'absolute',top:-6,right:-6,width:18,height:18,background:'rgba(239,68,68,0.9)',borderRadius:'50%',border:'none',color:'#fff',fontSize:'11px',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>x</button>
                 </div>
               )}
+              {cameraSheet}
               {createPortal(<input ref={photoInputRef} type="file" accept="image/*" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={uploadPhoto} />, document.body)}
               {!uploading && (
-                <button type="button" onClick={() => photoInputRef.current?.click()} style={{padding:'8px 14px',background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',cursor:'pointer',fontSize:'12px',color:'rgba(255,255,255,0.5)'}}>
+                <button type="button" onClick={openCamera} style={{padding:'8px 14px',background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',cursor:'pointer',fontSize:'12px',color:'rgba(255,255,255,0.5)'}}>
                   {photoUrl ? 'Change photo' : 'Take / upload photo'}
                 </button>
               )}
@@ -1063,6 +989,7 @@ function ReportModal({ user, site, session, onClose }) {
   const [media, setMedia] = useState([]);
   const [saving, setSaving] = useState(false);
   const mediaInputRef = useRef(null);
+  const [openCamera, cameraSheet] = useInAppCamera(mediaInputRef, e => handleMedia(e), 'Video or gallery instead');
   const types = [
     { key:'INCIDENT', label:'Security Incident', color:'#ef4444' },
     { key:'ALARM', label:'Alarm Activation', color:'#f97316' },
@@ -1121,9 +1048,10 @@ function ReportModal({ user, site, session, onClose }) {
           <div style={{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'8px'}}>
             {media.map((m, i) => (<div key={i} style={{width:56,height:56,borderRadius:'8px',background:'#1a2535',border:'1px solid rgba(255,255,255,0.1)',overflow:'hidden',position:'relative'}}>{m.type?.startsWith('image') ? <img src={m.url} style={{width:'100%',height:'100%',objectFit:'cover'}} /> : <div style={{width:'100%',height:'100%',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'10px',color:'rgba(255,255,255,0.4)'}}>video</div>}<button onClick={() => setMedia(p => p.filter((_,j)=>j!==i))} style={{position:'absolute',top:1,right:1,width:16,height:16,background:'rgba(239,68,68,0.9)',borderRadius:'50%',border:'none',color:'#fff',fontSize:10,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>x</button></div>))}
           </div>
+          {cameraSheet}
           {createPortal(<input ref={mediaInputRef} type="file" accept="image/*,video/*" multiple style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={handleMedia} />, document.body)}
           <div style={{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'14px'}}>
-            <button type="button" onClick={() => mediaInputRef.current?.click()} style={{width:64,height:64,borderRadius:'8px',background:'rgba(255,255,255,0.03)',border:'1.5px dashed rgba(59,130,246,0.35)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',cursor:'pointer',gap:'2px'}}>
+            <button type="button" onClick={openCamera} style={{width:64,height:64,borderRadius:'8px',background:'rgba(255,255,255,0.03)',border:'1.5px dashed rgba(59,130,246,0.35)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',cursor:'pointer',gap:'2px'}}>
               <div style={{fontSize:'18px',color:'rgba(59,130,246,0.5)',lineHeight:1}}>+</div>
               <div style={{fontSize:'9px',color:'rgba(255,255,255,0.3)'}}>Photo/Video</div>
             </button>
@@ -1155,6 +1083,7 @@ function OccurrenceModal({ site, shift, currentPos, onClose }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const mediaInputRef = useRef(null);
+  const [openCamera, cameraSheet] = useInAppCamera(mediaInputRef, e => handleMedia(e), 'Video or gallery instead');
 
   async function handleMedia(e) {
     if (media.length >= 5) return;
@@ -1263,10 +1192,11 @@ function OccurrenceModal({ site, shift, currentPos, onClose }) {
               </div>
             ))}
           </div>
+          {cameraSheet}
           {createPortal(<input ref={mediaInputRef} type="file" accept="image/*,video/*" multiple style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={handleMedia} />, document.body)}
           {media.length < 5 && (
             <div style={{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'14px'}}>
-              <button type="button" onClick={() => mediaInputRef.current?.click()} style={{width:64,height:64,borderRadius:'8px',background:'rgba(255,255,255,0.03)',border:'1.5px dashed rgba(59,130,246,0.35)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',cursor:'pointer',gap:'2px'}}>
+              <button type="button" onClick={openCamera} style={{width:64,height:64,borderRadius:'8px',background:'rgba(255,255,255,0.03)',border:'1.5px dashed rgba(59,130,246,0.35)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',cursor:'pointer',gap:'2px'}}>
                 <div style={{fontSize:'18px',color:'rgba(59,130,246,0.5)',lineHeight:1}}>+</div>
                 <div style={{fontSize:'9px',color:'rgba(255,255,255,0.3)'}}>Photo/Video</div>
               </button>
