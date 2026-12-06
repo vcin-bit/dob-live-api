@@ -462,6 +462,12 @@ export const api = {
     update: (id, data) => request(`/api/visitors/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     signOut: (id) => request(`/api/visitors/${id}/signout`, { method: 'POST' }),
   },
+  vehicleWatch: {
+    check: (reg) => request(`/api/vehicle-watch/check?${new URLSearchParams({ reg })}`),
+    list: () => request('/api/vehicle-watch'),
+    add: (data) => request('/api/vehicle-watch', { method: 'POST', body: JSON.stringify(data) }),
+    remove: (id) => request(`/api/vehicle-watch/${id}`, { method: 'DELETE' }),
+  },
   expectedVisitors: {
     list: (params = {}) => request(`/api/visitors/expected?${new URLSearchParams(params)}`),
     arrive: (id, data) => request(`/api/visitors/${id}/arrive`, { method: 'POST', body: JSON.stringify(data) }),

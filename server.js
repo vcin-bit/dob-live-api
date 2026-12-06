@@ -71,6 +71,7 @@ app.use('/api/report',       require('./routes/report'));
 app.use('/api/playbooks',    require('./routes/playbooks'));
 app.use('/api/contracts',    require('./routes/contracts'));
 app.use('/api/visitors',     require('./routes/visitors'));
+app.use('/api/vehicle-watch', require('./routes/vehicle-watch'));
 app.use('/api/products',     require('./routes/products'));
 app.use('/api/escalation',   require('./routes/escalation'));
 app.use('/api/hr',           require('./routes/hr'));

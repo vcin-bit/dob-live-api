@@ -10,6 +10,7 @@ import { PortalSettingsModal } from './Portal';
 import { ContractsScreen } from './ContractsScreen';
 import { FinanceScreen } from './FinanceScreen';
 import { PaySummaryScreen } from './PaySummaryScreen';
+import { VehicleWatchScreen } from './VehicleWatchScreen';
 import DocumentControl from './DocumentControl';
 import { ManagerUpdatesPanel } from './CompanyUpdates';
 import { PersonnelFilesScreen } from './PersonnelFiles';
@@ -60,6 +61,7 @@ function ManagerApp({ user }) {
           <Route path="/patterns"   element={<ShiftPatternsScreen user={user} />} />
           <Route path="/rates"      element={<RatesScreen user={user} />} />
           <Route path="/alerts"     element={<AlertsScreen user={user} />} />
+          <Route path="/vehicle-watch" element={<VehicleWatchScreen />} />
           <Route path="/policies"   element={<PoliciesScreen user={user} />} />
           <Route path="/document-control" element={<DocumentControl user={user} />} />
 
@@ -183,6 +185,7 @@ function ManagerSidebar({ user, open, onClose }) {
       items: [
         { to: '/on-duty',   icon: UsersIcon,                  label: 'Officers On Duty' },
         { to: '/alerts',    icon: BellAlertIcon,             label: 'Alerts' },
+        { to: '/vehicle-watch', icon: EyeIcon,               label: 'Vehicle Watch' },
         { to: '/logs',      icon: ClipboardDocumentListIcon, label: 'Daily Occurrence Books' },
         { to: '/sites',     icon: BuildingOfficeIcon,        label: 'Sites' },
         { to: '/expected-visitors', icon: UserGroupIcon,      label: 'Expected Visitors' },

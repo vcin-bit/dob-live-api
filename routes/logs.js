@@ -2,6 +2,7 @@ const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { sendSms, sendEmail } = require('../services/notifications');
+const { flagRepeatVehicle } = require('./vehicle-watch');
 
 // Guard against double-firing on retries (process-lifetime, resets on deploy)
 const notifiedIds = new Set();
@@ -176,6 +177,9 @@ router.post('/', authenticate, async (req, res, next) => {
         console.error('[incident-notification] fire-and-forget error:', e.message)
       );
     }
+
+    // Mentions a vehicle logged before or on the watch list? Flag the entry and email ops (fire-and-forget)
+    flagRepeatVehicle(data, req.user);
 
     res.status(201).json({ data });
   } catch (err) { next(err); }

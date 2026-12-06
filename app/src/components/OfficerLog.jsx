@@ -94,6 +94,22 @@ function LogEntryScreen({ user, site, shift }) {
   const [gpsLoading, setGpsLoading] = useState(false);
 
   const f = (k, v) => setForm(p => ({ ...p, [k]: v }));
+
+  // Vehicle report: warn the officer as they type a registration that has been logged before
+  // (at any site) or is on the manager's watch list.
+  const [regCheck, setRegCheck] = useState(null);
+  const vehicleReg = form.log_type === 'VEHICLE' ? (form.visitor_vehicle_reg || '').replace(/[^A-Za-z0-9]/g, '') : '';
+  useEffect(() => {
+    setRegCheck(null);
+    if (vehicleReg.length < 5) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      api.vehicleWatch.check(vehicleReg)
+        .then(r => { if (!cancelled && r && (r.on_watch_list || r.previous_count > 0)) setRegCheck(r); })
+        .catch(() => {});
+    }, 600);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [vehicleReg]);
   const type = getType(form.log_type);
   const API = import.meta.env.VITE_API_URL || 'https://dob-live-api.onrender.com';
 
@@ -406,6 +422,19 @@ function LogEntryScreen({ user, site, shift }) {
       <div style={{marginBottom:'14px'}}>
         <div style={S.label}>REGISTRATION *</div>
         <input value={form.visitor_vehicle_reg||''} onChange={e=>f('visitor_vehicle_reg',e.target.value.toUpperCase())} placeholder="e.g. AB12 CDE" style={{...S.input,textTransform:'uppercase',letterSpacing:'0.1em',fontSize:'1.125rem'}} />
+        {regCheck && (
+          <div style={{marginTop:'8px',padding:'12px',background:'rgba(251,191,36,0.1)',border:'2px solid rgba(251,191,36,0.55)',borderRadius:'10px'}}>
+            <div style={{fontSize:'14px',fontWeight:700,color:'#fbbf24',marginBottom:'4px'}}>⚠ {regCheck.on_watch_list ? 'ON THE WATCH LIST' : 'THIS VEHICLE HAS BEEN SEEN BEFORE'}</div>
+            {regCheck.on_watch_list && regCheck.watch_reason && <div style={{fontSize:'13px',color:'#fff',lineHeight:1.5,marginBottom:'6px'}}>{regCheck.watch_reason}</div>}
+            {(regCheck.sightings || []).map((s, i) => (
+              <div key={i} style={{fontSize:'12px',color:'rgba(255,255,255,0.75)',lineHeight:1.6}}>
+                {new Date(s.occurred_at).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})} · {s.site_name}{s.title ? ` · ${s.title}` : ''}
+              </div>
+            ))}
+            {regCheck.previous_count > (regCheck.sightings || []).length && <div style={{fontSize:'11px',color:'rgba(255,255,255,0.45)',marginTop:'2px'}}>and {regCheck.previous_count - regCheck.sightings.length} more</div>}
+            <div style={{fontSize:'12px',color:'rgba(255,255,255,0.6)',marginTop:'8px'}}>Finish this report as normal. Your manager is told automatically when you submit it.</div>
+          </div>
+        )}
       </div>
 
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:'14px'}}>
