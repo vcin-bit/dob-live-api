@@ -264,7 +264,8 @@ function ProfitLoss({ user }) {
     if (employment[key] !== 'employed') { onCost[key] = { ni: 0, hol: 0, pen: 0 }; return; }
     onCost[key] = {
       ni: Math.max(0, pay - onRates.ni_threshold_monthly * thresholdScale) * onRates.ni_rate / 100,
-      hol: pay * onRates.holiday_rate / 100,
+      // Holiday pay itself attracts employer NI and pension, so count it at its true cost.
+      hol: (pay * onRates.holiday_rate / 100) * (1 + (onRates.ni_rate + onRates.pension_rate) / 100),
       pen: Math.max(0, pay - onRates.pension_threshold_monthly * thresholdScale) * onRates.pension_rate / 100,
     };
   });
@@ -370,7 +371,7 @@ function ProfitLoss({ user }) {
                 )}
               </div>
               {aside('Employer NI', fmt(grand.ni), 'Paid to HMRC')}
-              {aside('Holiday pay', fmt(grand.hol), 'Owed to staff when they take leave')}
+              {aside('Holiday pay', fmt(grand.hol), 'Includes the NI and pension due on it')}
               {aside('Pension', fmt(grand.pen), 'Your contribution')}
             </div>
 
@@ -595,7 +596,7 @@ function ProfitLoss({ user }) {
             <div className="card" style={{display:'flex',flexWrap:'wrap',gap:'0.75rem',alignItems:'center',justifyContent:'space-between'}}>
               <div style={{fontSize:'0.875rem',color:'var(--text-2)',flex:'1 1 24rem'}}>
                 <strong style={{color:'var(--text)'}}>Rates used for employed staff.</strong>{' '}
-                Employer NI {onRates.ni_rate}% on pay over £{onRates.ni_threshold_monthly} a month. Holiday pay {onRates.holiday_rate}% of pay. Pension {onRates.pension_rate}% on pay over £{onRates.pension_threshold_monthly} a month. These are estimates. Payroll gives the exact figures.
+                Employer NI {onRates.ni_rate}% on pay over £{onRates.ni_threshold_monthly} a month. Holiday pay {onRates.holiday_rate}% of pay, plus the NI and pension due on it. Pension {onRates.pension_rate}% on pay over £{onRates.pension_threshold_monthly} a month. These are estimates. Payroll gives the exact figures.
               </div>
               <button type="button" className="btn btn-secondary" style={{minHeight:'44px'}} onClick={() => setRatesForm({ ...onRates })}>Change rates</button>
             </div>
