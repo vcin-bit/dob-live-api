@@ -14,16 +14,15 @@ async function leaveClash(companyId, officerId, startTime, endTime) {
   return `This officer is on approved holiday ${when}. Choose another officer, or cancel the leave on the Holiday page first.`;
 }
 
-// An officer cannot be rostered at two different sites at the same time.
+// An officer cannot be rostered on two shifts at the same time, at another site or the same one.
 // Shifts that only touch end to start (one finishes as the next begins) are fine.
 // Returns the message to send back, or null.
-async function siteClash(companyId, officerId, siteId, startTime, endTime, ignoreShiftId) {
-  if (!officerId || !siteId || !startTime) return null;
+async function shiftClash(companyId, officerId, siteId, startTime, endTime, ignoreShiftId) {
+  if (!officerId || !startTime) return null;
   const end = endTime || new Date(new Date(startTime).getTime() + 12 * 60 * 60 * 1000).toISOString();
   let q = supabase.from('shifts')
-    .select('id, start_time, end_time, site:sites(name)')
+    .select('id, site_id, start_time, end_time, site:sites(name)')
     .eq('company_id', companyId).eq('officer_id', officerId)
-    .neq('site_id', siteId)
     .lt('start_time', end).gt('end_time', startTime)
     .order('start_time', { ascending: true }).limit(1);
   if (ignoreShiftId) q = q.neq('id', ignoreShiftId);
@@ -32,7 +31,8 @@ async function siteClash(companyId, officerId, siteId, startTime, endTime, ignor
   const other = (data || [])[0];
   if (!other) return null;
   const t = iso => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-  return `This officer is already on a shift at ${other.site?.name || 'another site'}, ${t(other.start_time)} to ${t(other.end_time)}. An officer cannot be at two sites at once. Choose another officer or change the times.`;
+  const where = other.site_id === siteId ? 'this site' : (other.site?.name || 'another site');
+  return `This officer is already on a shift at ${where}, ${t(other.start_time)} to ${t(other.end_time)}. An officer cannot be on two shifts at once. Choose another officer or change the times.`;
 }
 
 // GET /api/shifts
@@ -128,7 +128,7 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
     const { site_id, officer_id, start_time, end_time, charge_rate, notes, shift_type, bh_hours, bh_pay_rate, bh_charge_rate, pattern_id } = req.body;
 
     const clash = await leaveClash(req.user.company_id, officer_id, start_time, end_time)
-      || await siteClash(req.user.company_id, officer_id, site_id, start_time, end_time);
+      || await shiftClash(req.user.company_id, officer_id, site_id, start_time, end_time);
     if (clash) return res.status(409).json({ error: clash });
 
     // Resolve pay_rate from officer_rates. Fetch pattern rate as fallback if pattern_id given.
@@ -190,9 +190,9 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
 
     // Block putting an officer on a shift that falls in their approved holiday, or that overlaps
-    // a shift of theirs at another site. Only checked when the officer, site or times actually
-    // change, so other edits to a shift still save.
-    if ('officer_id' in updates || 'site_id' in updates || 'start_time' in updates || 'end_time' in updates) {
+    // another shift of theirs. Only checked when the officer or times actually change, so other
+    // edits to a shift (including one that already overlaps) still save.
+    if ('officer_id' in updates || 'start_time' in updates || 'end_time' in updates) {
       const { data: current } = await supabase.from('shifts').select('officer_id, site_id, start_time, end_time')
         .eq('id', req.params.id).eq('company_id', req.user.company_id).single();
       if (current) {
@@ -202,9 +202,9 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
         const sameTime = (a, b) => (a && b ? new Date(a).getTime() === new Date(b).getTime() : a === b);
         const siteId    = updates.site_id || current.site_id;
         const timesChanged = officerId !== current.officer_id || !sameTime(startTime, current.start_time) || !sameTime(endTime, current.end_time);
-        if (timesChanged || siteId !== current.site_id) {
-          const clash = (timesChanged ? await leaveClash(req.user.company_id, officerId, startTime, endTime) : null)
-            || await siteClash(req.user.company_id, officerId, siteId, startTime, endTime, req.params.id);
+        if (timesChanged) {
+          const clash = await leaveClash(req.user.company_id, officerId, startTime, endTime)
+            || await shiftClash(req.user.company_id, officerId, siteId, startTime, endTime, req.params.id);
           if (clash) return res.status(409).json({ error: clash });
         }
       }
