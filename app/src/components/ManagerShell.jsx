@@ -11,6 +11,7 @@ import { ContractsScreen } from './ContractsScreen';
 import { FinanceScreen } from './FinanceScreen';
 import { PaySummaryScreen } from './PaySummaryScreen';
 import { HolidayScreen } from './HolidayScreen';
+import { RosterOverview } from './RosterOverview';
 import { VehicleWatchScreen } from './VehicleWatchScreen';
 import DocumentControl from './DocumentControl';
 import { ManagerUpdatesPanel } from './CompanyUpdates';
@@ -52,6 +53,7 @@ function ManagerApp({ user }) {
           <Route path="/expected-visitors" element={<ExpectedVisitorsScreen user={user} />} />
           <Route path="/tenants" element={<TenantDirectoryScreen user={user} />} />
           <Route path="/distribution" element={<DistributionListScreen user={user} />} />
+          <Route path="/roster-overview" element={<RosterOverview user={user} />} />
           <Route path="/roster"    element={<ShiftRoster user={user} />} />
           <Route path="/pnl"       element={<ProfitLoss user={user} />} />
           <Route path="/finance"   element={<FinanceScreen user={user} />} />
@@ -199,6 +201,7 @@ function ManagerSidebar({ user, open, onClose }) {
     {
       label: 'Scheduling', section: 'scheduling', color: '#f59e0b',
       items: [
+        { to: '/roster-overview', icon: EyeIcon,             label: 'Roster Overview' },
         { to: '/roster',    icon: ClockIcon,                 label: 'Roster' },
         { to: '/patterns',  icon: ClockIcon,                 label: 'Shift Patterns' },
       ]
