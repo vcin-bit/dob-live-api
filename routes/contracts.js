@@ -3,7 +3,7 @@ const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 
 // ── CONTRACT LINES ─────────────────────────────────────────────────────────
-router.get('/lines', authenticate, async (req, res, next) => {
+router.get('/lines', authenticate, requireRole('SUPER_ADMIN','COMPANY','OPS_MANAGER','FD'), async (req, res, next) => {
   try {
     const { site_id } = req.query;
     let q = supabase.from('contract_lines')
