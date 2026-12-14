@@ -87,11 +87,15 @@ export default function OfficerHoliday() {
           {stat('Taken', hrs(b.taken_hours))}
           {stat('Booked', hrs(b.booked_hours))}
         </div>
+        {b.carry_left_hours > 0 && <div style={{fontSize:'0.8125rem',color:'#fbbf24',marginTop:'10px',fontWeight:600,lineHeight:1.4}}>{hrs(b.carry_left_hours)} of this was carried over from last year. Use it by {fmtDay(data.carry_expires)} or it is lost.</div>}
         {b.pending_hours > 0 && <div style={{fontSize:'0.8125rem',color:'#fbbf24',marginTop:'10px',fontWeight:600}}>{hrs(b.pending_hours)} waiting for approval.</div>}
         <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.55)',marginTop:'10px',lineHeight:1.5}}>
           {fixed
             ? `You get 5.6 weeks of paid holiday a year on your ${b.contracted_weekly_hours} contracted hours a week. For this year, counted from when you started, that is ${hrs(b.entitlement_hours)}.`
             : `Your holiday builds up as you work. Every hour you work earns paid holiday (12.07%). You have worked ${hrs(b.hours_worked)} this year.`}
+        </div>
+        <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.55)',marginTop:'8px',lineHeight:1.5}}>
+          Holiday not taken by 31 December is lost. Up to {hrs(b.carry_over_cap_hours)} can carry over, to be used by 31 January.
         </div>
       </div>
 

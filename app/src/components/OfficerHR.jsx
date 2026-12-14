@@ -223,17 +223,18 @@ function UnlockedHR({ user, onLock }) {
           {error && <div style={{background:'rgba(239,68,68,0.1)',border:'1px solid rgba(239,68,68,0.3)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#ef4444',marginBottom:'12px'}}>{error}</div>}
           {success && <div style={{background:'rgba(74,222,128,0.1)',border:'1px solid rgba(74,222,128,0.25)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#4ade80',marginBottom:'12px'}}>{success}</div>}
 
-          {/* Employment Status */}
+          {/* Employment Status — once set, only a manager can change it */}
           <div style={section}>
             <div style={sectionTitle}>Employment Status</div>
+            {hr?.employment_status && <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.6)',marginBottom:'10px',lineHeight:1.4}}>This is set by your manager. If it is wrong, ask them to change it.</div>}
             <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
               {[
                 { value:'employed', label:'Employed (PAYE)', desc:'Your employer handles tax and NI through PAYE.' },
                 { value:'self_employed', label:'Self-Employed', desc:'You invoice for your services and manage your own tax.' },
                 { value:'ltd_company', label:'Subcontractor (Ltd)', desc:'You operate through a limited company and invoice as a business.' },
               ].map(opt => (
-                <label key={opt.value} onClick={() => f('employment_status', opt.value)}
-                  style={{display:'flex',alignItems:'flex-start',gap:'10px',padding:'12px',borderRadius:'8px',cursor:'pointer',
+                <label key={opt.value} onClick={() => { if (!hr?.employment_status) f('employment_status', opt.value); }}
+                  style={{display:'flex',alignItems:'flex-start',gap:'10px',padding:'12px',borderRadius:'8px',cursor: hr?.employment_status ? 'default' : 'pointer',opacity: hr?.employment_status && form.employment_status !== opt.value ? 0.45 : 1,
                     background: form.employment_status === opt.value ? 'rgba(59,130,246,0.08)' : 'rgba(255,255,255,0.02)',
                     border: form.employment_status === opt.value ? '1.5px solid rgba(59,130,246,0.4)' : '1px solid rgba(255,255,255,0.08)'}}>
                   <div style={{width:18,height:18,borderRadius:'50%',border:`2px solid ${form.employment_status === opt.value ? '#3b82f6' : 'rgba(255,255,255,0.2)'}`,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,marginTop:'1px'}}>

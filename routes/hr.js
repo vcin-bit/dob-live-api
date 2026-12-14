@@ -85,6 +85,14 @@ router.put('/', authenticate, async (req, res, next) => {
       updated_at: new Date().toISOString(),
     };
 
+    // Employment status decides employer NI, holiday and self-billing, so once it is set an
+    // officer cannot change it themselves. A manager changes it from the personnel file.
+    if (req.user.role === 'OFFICER') {
+      const { data: current } = await supabase.from('officer_hr').select('employment_status')
+        .eq('user_id', req.user.id).eq('company_id', req.user.company_id).maybeSingle();
+      if (current?.employment_status) record.employment_status = current.employment_status;
+    }
+
     const { data, error } = await supabase
       .from('officer_hr')
       .upsert(record, { onConflict: 'user_id' })

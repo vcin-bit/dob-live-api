@@ -59,8 +59,8 @@ router.get('/me', authenticate, async (req, res, next) => {
       .order('start_date', { ascending: false });
     if (error) throw error;
     // An officer sees hours only — never the cost figures.
-    const { owed_pay, owed_cost, owed_hours, holiday_rate, ...balance } = mine;
-    res.json({ data: { eligible: true, year, starts_on, started, balance, requests } });
+    const { owed_pay, owed_cost, owed_hours, holiday_rate, email, ...balance } = mine;
+    res.json({ data: { eligible: true, year, starts_on, started, carry_expires: bal.carry_expires, balance, requests } });
   } catch (err) { next(err); }
 });
 
@@ -77,8 +77,10 @@ router.post('/', authenticate, async (req, res, next) => {
     const mine = officers[0];
     if (!mine) return res.status(403).json({ error: 'Holiday booking is for employed staff only' });
     if (!started || (starts_on && v.start_date < starts_on)) return res.status(400).json({ error: notStartedMsg(starts_on) });
-    const available = mine.remaining_hours - mine.pending_hours;
-    if (v.hours > available + 0.001) return res.status(400).json({ error: `You have ${Math.max(0, available).toFixed(1)} hours of holiday available to request` });
+    // Hours carried over from last year can only be used for leave that ends by 31 January.
+    const usesCarry = v.end_date <= `${year}-01-31`;
+    const available = mine.remaining_this_year_hours + (usesCarry ? mine.carry_left_hours : 0) - mine.pending_hours;
+    if (v.hours > available + 0.001) return res.status(400).json({ error: `You have ${Math.max(0, available).toFixed(1)} hours of holiday available to request for those dates` });
     if (await hasOverlap(req.user.company_id, req.user.id, v.start_date, v.end_date)) return res.status(400).json({ error: 'You already have leave requested or booked on those dates' });
 
     const { data, error } = await supabase.from('leave_requests')
@@ -155,6 +157,12 @@ router.get('/admin', authenticate, viewRoles, async (req, res, next) => {
       }
     }
 
+    const { data: reminders, error: rErr } = await supabase.from('leave_reminders')
+      .select('officer_id, kind, hours_left, sent_to, sent_at')
+      .eq('company_id', req.user.company_id).eq('year', year).order('sent_at', { ascending: false });
+    if (rErr) throw rErr;
+    const nameById = Object.fromEntries(balances.officers.map(o => [o.officer_id, o.name]));
+
     const totals = balances.officers.reduce((t, o) => ({
       owed_hours: t.owed_hours + o.owed_hours, owed_pay: t.owed_pay + o.owed_pay, owed_cost: t.owed_cost + o.owed_cost,
     }), { owed_hours: 0, owed_pay: 0, owed_cost: 0 });
@@ -162,7 +170,8 @@ router.get('/admin', authenticate, viewRoles, async (req, res, next) => {
     res.json({
       data: {
         year, rates: balances.rates, on_cost_factor: balances.on_cost_factor,
-        starts_on: balances.starts_on, started: balances.started,
+        starts_on: balances.starts_on, started: balances.started, carry_expires: balances.carry_expires,
+        reminders: (reminders || []).map(r => ({ ...r, officer_name: nameById[r.officer_id] || 'Unknown' })),
         can_decide: DECIDERS.includes(req.user.role),
         officers: balances.officers,
         totals: { owed_hours: round2(totals.owed_hours), owed_pay: round2(totals.owed_pay), owed_cost: round2(totals.owed_cost) },

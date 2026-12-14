@@ -3,6 +3,16 @@ const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { stripFinancialFields } = require('../lib/redact');
 const { resolvePayRate } = require('../lib/resolvePayRate');
+const { findApprovedLeave } = require('../lib/leave');
+
+// An officer on approved holiday cannot be rostered. Returns the message to send back, or null.
+async function leaveClash(companyId, officerId, startTime, endTime) {
+  const leave = await findApprovedLeave(companyId, officerId, startTime, endTime);
+  if (!leave) return null;
+  const d = s => new Date(`${s}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = leave.start_date === leave.end_date ? `on ${d(leave.start_date)}` : `from ${d(leave.start_date)} to ${d(leave.end_date)}`;
+  return `This officer is on approved holiday ${when}. Choose another officer, or cancel the leave on the Holiday page first.`;
+}
 
 // GET /api/shifts
 router.get('/', authenticate, async (req, res, next) => {
@@ -96,6 +106,9 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
     // pattern_id is optional: if provided, its pay_rate is used as a fallback.
     const { site_id, officer_id, start_time, end_time, charge_rate, notes, shift_type, bh_hours, bh_pay_rate, bh_charge_rate, pattern_id } = req.body;
 
+    const clash = await leaveClash(req.user.company_id, officer_id, start_time, end_time);
+    if (clash) return res.status(409).json({ error: clash });
+
     // Resolve pay_rate from officer_rates. Fetch pattern rate as fallback if pattern_id given.
     let patternPayRate = null;
     if (pattern_id) {
@@ -153,6 +166,24 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
   try {
     const allowed = ['site_id', 'officer_id', 'start_time', 'end_time', 'status', 'pay_rate', 'charge_rate', 'notes', 'checked_in_at', 'checked_out_at', 'shift_type', 'bh_hours', 'bh_pay_rate', 'bh_charge_rate', 'roster_locked'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
+
+    // Block putting an officer on a shift that falls in their approved holiday. Only checked
+    // when the officer or the times actually change, so other edits to a shift still save.
+    if ('officer_id' in updates || 'start_time' in updates || 'end_time' in updates) {
+      const { data: current } = await supabase.from('shifts').select('officer_id, start_time, end_time')
+        .eq('id', req.params.id).eq('company_id', req.user.company_id).single();
+      if (current) {
+        const officerId = 'officer_id' in updates ? updates.officer_id : current.officer_id;
+        const startTime = updates.start_time || current.start_time;
+        const endTime   = 'end_time' in updates ? updates.end_time : current.end_time;
+        const sameTime = (a, b) => (a && b ? new Date(a).getTime() === new Date(b).getTime() : a === b);
+        const changed = officerId !== current.officer_id || !sameTime(startTime, current.start_time) || !sameTime(endTime, current.end_time);
+        if (changed) {
+          const clash = await leaveClash(req.user.company_id, officerId, startTime, endTime);
+          if (clash) return res.status(409).json({ error: clash });
+        }
+      }
+    }
 
     // Fetch existing shift when officer/site may be changing, pay_rate may need filling,
     // or bh_pay_rate needs auto-calculating from the site's shift pattern.

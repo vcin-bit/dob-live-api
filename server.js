@@ -103,5 +103,8 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: err.message || 'Internal server error' });
 });
 
+// Hourly check that sends the 1 October and 1 December holiday reminders.
+require('./services/leaveReminders').start();
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));

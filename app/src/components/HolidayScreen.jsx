@@ -165,7 +165,7 @@ export function HolidayScreen({ user }) {
                         <td style={num}>{hrs(o.entitlement_hours)}</td>
                         <td style={num}>{hrs(o.taken_hours)}</td>
                         <td style={num}>{hrs(o.booked_hours)}</td>
-                        <td style={{...num,fontWeight:700,color: o.remaining_hours < 0 ? 'var(--danger)' : 'var(--text)'}}>{hrs(o.remaining_hours)}</td>
+                        <td style={{...num,fontWeight:700,color: o.remaining_hours < 0 ? 'var(--danger)' : 'var(--text)'}}>{hrs(o.remaining_hours)}{o.carry_left_hours > 0 && <div style={{fontSize:'0.75rem',fontWeight:600,color:'var(--warning)'}}>{hrs(o.carry_left_hours)} carried over</div>}</td>
                         <td style={num}>{hrs(o.owed_hours)}</td>
                         <td style={num}>{o.holiday_rate > 0 ? `${money(o.holiday_rate)}/hr` : <span style={{color:'var(--warning)',fontWeight:700}}>No pay yet</span>}</td>
                         <td style={{...num,fontWeight:700}}>{money(o.owed_cost)}</td>
@@ -183,7 +183,7 @@ export function HolidayScreen({ user }) {
                 </table>
               </div>
               <div style={{padding:'0.875rem 1.25rem',borderTop:'1px solid var(--border)',fontSize:'0.8125rem',color:'var(--text-2)'}}>
-                Officers whose hours vary earn 12.07% of the hours they work. Officers on fixed hours get 5.6 weeks a year, earned evenly through the year and counted from their first shift if they started part-way through. Holiday is paid at each officer's average pay over the last 52 weeks. These are estimates. Payroll gives the exact figures.
+                Officers whose hours vary earn 12.07% of the hours they work. Officers on fixed hours get 5.6 weeks a year, earned evenly through the year and counted from their first shift if they started part-way through. Holiday is paid at each officer's average pay over the last 52 weeks. Unused holiday is lost on 31 December, except that up to 29% of the year's holiday carries over and must be used by 31 January. These are estimates. Payroll gives the exact figures.
               </div>
             </div>
 
@@ -206,6 +206,32 @@ export function HolidayScreen({ user }) {
                 </div>
               </div>
             )}
+
+            {/* Reminders sent, as evidence staff were told to take their holiday */}
+            <div className="card" style={{padding:0,overflow:'hidden'}}>
+              <div style={{padding:'1rem 1.25rem',borderBottom:'1px solid var(--border)'}}>
+                <div style={{fontSize:'1.0625rem',fontWeight:700}}>Reminders sent, {data.year}</div>
+                <div style={{fontSize:'0.875rem',color:'var(--text-2)',marginTop:'0.25rem'}}>Each officer with holiday left is emailed on 1 October and 1 December. This is your record that they were told.</div>
+              </div>
+              {(data.reminders || []).length === 0 ? <div style={{padding:'1.25rem',color:'var(--text-2)',fontSize:'0.875rem'}}>No reminders sent yet for {data.year}.</div> : (
+                <div style={{overflowX:'auto'}}>
+                  <table className="table" style={{margin:0,minWidth:'40rem'}}>
+                    <thead><tr><th>Officer</th><th>Reminder</th><th>Sent</th><th>Sent to</th><th style={num}>Hours left then</th></tr></thead>
+                    <tbody>
+                      {data.reminders.map((r, i) => (
+                        <tr key={i}>
+                          <td style={{fontWeight:600}}>{r.officer_name}</td>
+                          <td>{r.kind === 'october' ? '1 October' : '1 December'}</td>
+                          <td>{new Date(r.sent_at).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' })}</td>
+                          <td>{r.sent_to}</td>
+                          <td style={num}>{hrs(r.hours_left)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
 
             {/* Everything this year */}
             <div className="card" style={{padding:0,overflow:'hidden'}}>
