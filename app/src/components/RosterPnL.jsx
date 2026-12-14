@@ -77,7 +77,8 @@ function ProfitLoss({ user }) {
   const [anchor, setAnchor] = useState(new Date());
   const [savingSite, setSavingSite] = useState(null);
   const [savingOfficer, setSavingOfficer] = useState(null);
-  const [itemForm, setItemForm] = useState({ name:'', cost:'', charge:'', frequency:'monthly' });
+  const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+  const [itemForm, setItemForm] = useState({ name:'', cost:'', charge:'', frequency:'monthly', item_date: todayStr() });
   const [ratesForm, setRatesForm] = useState(null);
   const [expandedSite, setExpandedSite] = useState(null);
   const [siteSearch, setSiteSearch] = useState('');
@@ -194,14 +195,21 @@ function ProfitLoss({ user }) {
     const mult = p.frequency === 'daily' ? periodDays : p.frequency === 'weekly' ? periodDays / 7 : p.frequency === 'one-off' ? 1 : 1; // monthly = 1
     return { cost: cost * mult, charge: charge * mult };
   }
+  // A one-off item only counts in the period its date falls in.
+  function oneOffDate(p) { return p.item_date ? new Date(`${p.item_date}T12:00:00`) : new Date(p.created_at || Date.now()); }
+  function productInPeriod(p) {
+    if (p.frequency !== 'one-off') return true;
+    const d = oneOffDate(p);
+    return d >= from && d < to;
+  }
 
   async function addItem(siteId) {
     if (!itemForm.name.trim()) return;
     try {
-      await api.products.create({ site_id: siteId, name: itemForm.name.trim(), cost: parseFloat(itemForm.cost) || 0, charge: parseFloat(itemForm.charge) || 0, frequency: itemForm.frequency });
+      await api.products.create({ site_id: siteId, name: itemForm.name.trim(), cost: parseFloat(itemForm.cost) || 0, charge: parseFloat(itemForm.charge) || 0, frequency: itemForm.frequency, item_date: itemForm.frequency === 'one-off' ? (itemForm.item_date || todayStr()) : null });
       const res = await api.products.list();
       setProducts(res.data || []);
-      setItemForm({ name:'', cost:'', charge:'', frequency:'monthly' });
+      setItemForm(f => ({ name:'', cost:'', charge:'', frequency: f.frequency, item_date: f.item_date }));
     } catch (e) { alert(e.message); }
   }
 
@@ -278,7 +286,7 @@ function ProfitLoss({ user }) {
     const sum = f => officers.reduce((t, o) => t + o[f], 0);
     const staff = { hours: sum('hours'), pay: sum('totalPay'), bhPay: sum('bhPay'), moneyIn: sum('moneyIn'), bhCharge: sum('bhCharge'), ni: sum('ni'), hol: sum('hol'), pen: sum('pen'), profit: sum('profit') };
 
-    const siteProducts = products.filter(p => p.site_id === site.id).map(p => ({ ...p, ...productMonthly(p, periodDays) }));
+    const siteProducts = products.filter(p => p.site_id === site.id && productInPeriod(p)).map(p => ({ ...p, ...productMonthly(p, periodDays) }));
     const equipCost = siteProducts.reduce((t, p) => t + p.cost, 0);
     const equipCharge = siteProducts.reduce((t, p) => t + p.charge, 0);
 
@@ -500,8 +508,8 @@ function ProfitLoss({ user }) {
                               {/* Equipment hire */}
                               <div className="card" style={{padding:0,overflow:'hidden'}}>
                                 <div style={{padding:'0.875rem 1rem',borderBottom:'1px solid var(--border)'}}>
-                                  <div style={{fontWeight:700}}>{site.name}: equipment hire</div>
-                                  <div style={{fontSize:'0.8125rem',color:'var(--text-2)',marginTop:'0.125rem'}}>Anything you hire in and charge on, such as a CCTV tower. Type what it costs you and what you charge.</div>
+                                  <div style={{fontWeight:700}}>{site.name}: equipment hire and one-off jobs</div>
+                                  <div style={{fontSize:'0.8125rem',color:'var(--text-2)',marginTop:'0.125rem'}}>Anything you hire in and charge on, such as a CCTV tower, or a one-off job. Type what it costs you and what you charge.</div>
                                 </div>
                                 <div style={{overflowX:'auto'}}>
                                 <table className="table" style={{margin:0,minWidth:'44rem',fontSize:'0.875rem'}}>
@@ -513,7 +521,7 @@ function ProfitLoss({ user }) {
                                     {siteProducts.map(p => (
                                       <tr key={p.id}>
                                         <td style={{fontWeight:600}}>{p.name}</td>
-                                        <td style={{textTransform:'capitalize'}}>{p.frequency}</td>
+                                        <td style={{textTransform:'capitalize'}}>{p.frequency}{p.frequency === 'one-off' && <span style={{color:'var(--text-2)',textTransform:'none'}}> · {oneOffDate(p).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' })}</span>}</td>
                                         <td style={{textAlign:'right'}}>{fmt(p.cost)}</td>
                                         <td style={{textAlign:'right'}}>{fmt(p.charge)}</td>
                                         <td style={{textAlign:'right',fontWeight:700,color: profitColor(p.charge - p.cost)}}>{fmt(p.charge - p.cost)}</td>
@@ -527,7 +535,9 @@ function ProfitLoss({ user }) {
                                         <option value="weekly">Weekly</option>
                                         <option value="monthly">Monthly</option>
                                         <option value="one-off">One-off</option>
-                                      </select></td>
+                                      </select>
+                                      {itemForm.frequency === 'one-off' && <input type="date" className="input" aria-label="Date of one-off item" value={itemForm.item_date} onChange={e => setItemForm(f => ({...f, item_date: e.target.value}))} style={{minHeight:'44px',marginTop:'0.375rem'}} />}
+                                      </td>
                                       <td style={{textAlign:'right'}}><input type="number" step="0.01" min="0" className="input" aria-label="New item cost" placeholder="Cost" value={itemForm.cost} onChange={e => setItemForm(f => ({...f, cost: e.target.value}))} style={pnlRateInput} /></td>
                                       <td style={{textAlign:'right'}}><input type="number" step="0.01" min="0" className="input" aria-label="New item charge" placeholder="Charge" value={itemForm.charge} onChange={e => setItemForm(f => ({...f, charge: e.target.value}))} style={pnlRateInput} /></td>
                                       <td style={{textAlign:'right',color:'var(--text-2)'}}>{itemForm.cost || itemForm.charge ? fmt((parseFloat(itemForm.charge) || 0) - (parseFloat(itemForm.cost) || 0)) : ''}</td>
@@ -538,7 +548,7 @@ function ProfitLoss({ user }) {
                                 </div>
                                 <div style={{padding:'0.875rem 1rem',borderTop:'1px solid var(--border)',display:'flex',flexWrap:'wrap',gap:'0.5rem 1.5rem',justifyContent:'flex-end',fontSize:'0.9375rem'}}>
                                   <span>Staff profit <strong>{fmt(staff.profit)}</strong></span>
-                                  <span>Equipment profit <strong>{fmt(equipCharge - equipCost)}</strong></span>
+                                  <span>Equipment and one-off profit <strong>{fmt(equipCharge - equipCost)}</strong></span>
                                   <span>Site profit <strong style={{color: profitColor(profit)}}>{fmt(profit)}</strong></span>
                                 </div>
                               </div>
