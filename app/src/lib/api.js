@@ -593,10 +593,10 @@ export const api = {
 
   // Holiday entitlement and leave booking
   leave: {
-    mine:          (year)      => request(`/api/leave/me?year=${year}`),
+    mine:          (year = '') => request(`/api/leave/me?year=${year}`),
     request:       (data)      => request('/api/leave', { method: 'POST', body: JSON.stringify(data) }),
     cancel:        (id)        => request(`/api/leave/${id}/cancel`, { method: 'POST' }),
-    admin:         (year)      => request(`/api/leave/admin?year=${year}`),
+    admin:         (year = '') => request(`/api/leave/admin?year=${year}`),
     decide:        (id, data)  => request(`/api/leave/${id}/decide`, { method: 'POST', body: JSON.stringify(data) }),
     record:        (data)      => request('/api/leave/admin/record', { method: 'POST', body: JSON.stringify(data) }),
     setContracted: (id, hours) => request(`/api/leave/admin/officer/${id}`, { method: 'PUT', body: JSON.stringify({ contracted_weekly_hours: hours }) }),

@@ -14,10 +14,12 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const fmtDate = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Returns the year asked for, or null to let getBalances pick the default year.
 function parseYear(v) {
   const y = parseInt(v, 10);
-  return Number.isInteger(y) && y >= 2020 && y <= 2100 ? y : new Date().getUTCFullYear();
+  return Number.isInteger(y) && y >= 2020 && y <= 2100 ? y : null;
 }
+const notStartedMsg = startsOn => `Holiday booking starts on ${fmtDate(startsOn)}`;
 
 // Validates a leave payload. Returns { error } or { value }.
 function readLeaveBody(body) {
@@ -46,10 +48,10 @@ async function hasOverlap(companyId, officerId, start, end, ignoreId) {
 // GET /api/leave/me — my holiday balance and my requests for a year
 router.get('/me', authenticate, async (req, res, next) => {
   try {
-    const year = parseYear(req.query.year);
-    const { officers } = await getBalances(req.user.company_id, year, req.user.id);
-    const mine = officers[0] || null;
-    if (!mine) return res.json({ data: { eligible: false, year } });
+    const bal = await getBalances(req.user.company_id, parseYear(req.query.year), req.user.id);
+    const { year, starts_on, started } = bal;
+    const mine = bal.officers[0] || null;
+    if (!mine) return res.json({ data: { eligible: false, year, starts_on, started } });
     const { data: requests, error } = await supabase.from('leave_requests')
       .select('id, start_date, end_date, hours, status, note, decision_note, created_at')
       .eq('company_id', req.user.company_id).eq('officer_id', req.user.id)
@@ -58,7 +60,7 @@ router.get('/me', authenticate, async (req, res, next) => {
     if (error) throw error;
     // An officer sees hours only — never the cost figures.
     const { owed_pay, owed_cost, owed_hours, holiday_rate, ...balance } = mine;
-    res.json({ data: { eligible: true, year, balance, requests } });
+    res.json({ data: { eligible: true, year, starts_on, started, balance, requests } });
   } catch (err) { next(err); }
 });
 
@@ -71,9 +73,10 @@ router.post('/', authenticate, async (req, res, next) => {
     if (v.start_date < todayStr()) return res.status(400).json({ error: 'Leave cannot be requested for a date in the past. Ask your manager to record it.' });
 
     const year = parseInt(v.start_date.slice(0, 4), 10);
-    const { officers } = await getBalances(req.user.company_id, year, req.user.id);
+    const { officers, starts_on, started } = await getBalances(req.user.company_id, year, req.user.id);
     const mine = officers[0];
     if (!mine) return res.status(403).json({ error: 'Holiday booking is for employed staff only' });
+    if (!started || (starts_on && v.start_date < starts_on)) return res.status(400).json({ error: notStartedMsg(starts_on) });
     const available = mine.remaining_hours - mine.pending_hours;
     if (v.hours > available + 0.001) return res.status(400).json({ error: `You have ${Math.max(0, available).toFixed(1)} hours of holiday available to request` });
     if (await hasOverlap(req.user.company_id, req.user.id, v.start_date, v.end_date)) return res.status(400).json({ error: 'You already have leave requested or booked on those dates' });
@@ -125,8 +128,8 @@ router.post('/:id/cancel', authenticate, async (req, res, next) => {
 // GET /api/leave/admin — every employed officer's balance and cost, plus the year's requests
 router.get('/admin', authenticate, viewRoles, async (req, res, next) => {
   try {
-    const year = parseYear(req.query.year);
-    const balances = await getBalances(req.user.company_id, year);
+    const balances = await getBalances(req.user.company_id, parseYear(req.query.year));
+    const year = balances.year;
     const { data: requests, error } = await supabase.from('leave_requests')
       .select('id, officer_id, start_date, end_date, hours, status, note, decision_note, decided_at, created_at, officer:users!leave_requests_officer_id_fkey(first_name, last_name)')
       .eq('company_id', req.user.company_id)
@@ -159,6 +162,7 @@ router.get('/admin', authenticate, viewRoles, async (req, res, next) => {
     res.json({
       data: {
         year, rates: balances.rates, on_cost_factor: balances.on_cost_factor,
+        starts_on: balances.starts_on, started: balances.started,
         can_decide: DECIDERS.includes(req.user.role),
         officers: balances.officers,
         totals: { owed_hours: round2(totals.owed_hours), owed_pay: round2(totals.owed_pay), owed_cost: round2(totals.owed_cost) },
@@ -205,6 +209,8 @@ router.post('/admin/record', authenticate, decideRoles, async (req, res, next) =
     const { data: hr } = await supabase.from('officer_hr').select('user_id, employment_status')
       .eq('company_id', req.user.company_id).eq('user_id', officerId).single();
     if (!hr || hr.employment_status !== 'employed') return res.status(400).json({ error: 'Leave can only be recorded for an employed officer' });
+    const { data: co } = await supabase.from('companies').select('leave_start_date').eq('id', req.user.company_id).single();
+    if (co?.leave_start_date && v.start_date < co.leave_start_date) return res.status(400).json({ error: `Holiday is only counted from ${fmtDate(co.leave_start_date)}, so earlier leave is not recorded` });
     if (await hasOverlap(req.user.company_id, officerId, v.start_date, v.end_date)) return res.status(400).json({ error: 'This officer already has leave requested or booked on those dates' });
     const { data, error } = await supabase.from('leave_requests')
       .insert({ ...v, company_id: req.user.company_id, officer_id: officerId, status: 'approved', created_by: req.user.id, decided_by: req.user.id, decided_at: new Date().toISOString() })

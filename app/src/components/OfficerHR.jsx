@@ -114,8 +114,11 @@ function UnlockedHR({ user, onLock }) {
   const [showInvoice, setShowInvoice] = useState(false);
   const [invoiceRef, setInvoiceRef] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
+  const [holidayOpen, setHolidayOpen] = useState(false);
 
   useEffect(() => {
+    // The Holiday tab only appears for employed staff once the holiday scheme has started.
+    api.leave.mine().then(r => setHolidayOpen(!!(r.data?.eligible && r.data.started))).catch(() => {});
     async function load() {
       try {
         const userRes = await api.users.me();
@@ -193,7 +196,7 @@ function UnlockedHR({ user, onLock }) {
       </div>
 
       <div style={{display:'flex',gap:'0.5rem',marginBottom:'1rem'}}>
-        {[{k:'hours',l:'Hours & Pay'},{k:'holiday',l:'Holiday'},{k:'details',l:'My Details'}].map(t => (
+        {[{k:'hours',l:'Hours & Pay'},...(holidayOpen ? [{k:'holiday',l:'Holiday'}] : []),{k:'details',l:'My Details'}].map(t => (
           <button key={t.k} onClick={() => setTab(t.k)}
             style={{flex:1,padding:'0.625rem',borderRadius:'8px',fontSize:'0.8125rem',fontWeight:600,cursor:'pointer',
               background: tab === t.k ? '#1a52a8' : 'rgba(255,255,255,0.07)',
@@ -213,7 +216,7 @@ function UnlockedHR({ user, onLock }) {
           invoiceRef={invoiceRef} setInvoiceRef={setInvoiceRef} />
       )}
 
-      {tab === 'holiday' && <OfficerHoliday />}
+      {tab === 'holiday' && holidayOpen && <OfficerHoliday />}
 
       {tab === 'details' && (
         <>

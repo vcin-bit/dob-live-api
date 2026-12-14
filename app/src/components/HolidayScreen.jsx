@@ -19,7 +19,7 @@ const tall = { minHeight: '44px' };
 
 export function HolidayScreen({ user }) {
   const thisYear = new Date().getFullYear();
-  const [year, setYear] = useState(thisYear);
+  const [year, setYear] = useState('');   // '' lets the server pick: this year, or the scheme's first year
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -28,11 +28,11 @@ export function HolidayScreen({ user }) {
 
   async function load(y = year) {
     setError('');
-    try { const res = await api.leave.admin(y); setData(res.data); }
+    try { const res = await api.leave.admin(y); setData(res.data); if (!y) setYear(res.data.year); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { setLoading(true); load(year); }, [year]);
+  useEffect(() => { if (data && data.year === year) return; setLoading(true); load(year); }, [year]);
 
   async function decide(r, status) {
     const note = status === 'declined' ? prompt(`Reason for declining ${r.officer_name}'s leave (the officer will see this):`, '') : '';
@@ -91,7 +91,7 @@ export function HolidayScreen({ user }) {
       <div className="topbar">
         <div className="topbar-title">Holiday</div>
         <select className="input" aria-label="Holiday year" style={{width:'9rem',...tall}} value={year} onChange={e => setYear(parseInt(e.target.value, 10))}>
-          {[thisYear + 1, thisYear, thisYear - 1].map(y => <option key={y} value={y}>{y}</option>)}
+          {[thisYear + 1, thisYear, thisYear - 1].filter(y => !data?.starts_on || y >= parseInt(data.starts_on.slice(0, 4), 10)).map(y => <option key={y} value={y}>{y}</option>)}
         </select>
       </div>
       <div className="page-content">
@@ -99,6 +99,11 @@ export function HolidayScreen({ user }) {
         : error ? <div className="alert alert-danger">{error}</div>
         : (
           <div style={{display:'flex',flexDirection:'column',gap:'1.25rem'}}>
+            {data.starts_on && !data.started && (
+              <div className="alert alert-warning" style={{margin:0}}>
+                <strong>Holiday starts on {fmtDay(data.starts_on)}.</strong> Nothing worked or taken before that date is counted, and officers cannot see or book holiday until then.
+              </div>
+            )}
             <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(14rem, 1fr))',gap:'1rem'}}>
               {tile('Savings pot should hold', money(data.totals.owed_cost), `Holiday pay plus ${onCostPct}% employer NI and pension`, 'var(--blue)')}
               {tile('Holiday pay owed', money(data.totals.owed_pay), 'Before NI and pension')}

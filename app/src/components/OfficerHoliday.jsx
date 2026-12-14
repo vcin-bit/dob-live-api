@@ -14,7 +14,6 @@ const STATUS = {
 };
 
 export default function OfficerHoliday() {
-  const year = new Date().getFullYear();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -23,7 +22,7 @@ export default function OfficerHoliday() {
   const [form, setForm] = useState({ start_date: '', end_date: '', hours: '', note: '' });
 
   async function load() {
-    try { const res = await api.leave.mine(year); setData(res.data); }
+    try { const res = await api.leave.mine(); setData(res.data); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
@@ -56,12 +55,12 @@ export default function OfficerHoliday() {
   const inp = { width:'100%', minHeight:'44px', background:'rgba(255,255,255,0.05)', border:'1.5px solid rgba(255,255,255,0.15)', borderRadius:'8px', padding:'10px 12px', fontSize:'15px', color:'#fff', boxSizing:'border-box', fontFamily:'inherit' };
   const lbl = { fontSize:'0.8125rem', fontWeight:600, color:'rgba(255,255,255,0.7)', marginBottom:'5px', display:'block' };
 
-  if (!data?.eligible) {
+  if (!data?.eligible || !data.started) {
     return (
       <div style={section}>
         <div style={title}>Holiday</div>
         <div style={{fontSize:'0.875rem',color:'rgba(255,255,255,0.6)',lineHeight:1.5}}>
-          {error || 'Holiday booking is for employed staff. If you think you should see a holiday balance here, speak to your manager.'}
+          {error || (data?.eligible ? `Holiday booking starts on ${fmtDay(data.starts_on)}.` : 'Holiday booking is for employed staff. If you think you should see a holiday balance here, speak to your manager.')}
         </div>
       </div>
     );
