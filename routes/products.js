@@ -2,7 +2,7 @@ const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 
-router.get('/', authenticate, async (req, res, next) => {
+router.get('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'FD'), async (req, res, next) => {
   try {
     const { site_id } = req.query;
     let query = supabase

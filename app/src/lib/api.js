@@ -587,6 +587,8 @@ export const api = {
     variances:        (params = {}) => request(`/api/finance/variances?${new URLSearchParams(params)}`),
     selfBillInvoices: (params = {}) => request(`/api/finance/self-bill-invoices?${new URLSearchParams(params)}`),
     cancelInvoice:    (id, data)    => request(`/api/finance/self-bill-invoices/${id}/cancel`, { method: 'POST', body: JSON.stringify(data) }),
+    pnlSettings:      ()            => request('/api/finance/pnl-settings'),
+    savePnlRates:     (data)        => request('/api/finance/pnl-settings', { method: 'PUT', body: JSON.stringify(data) }),
   },
 };
 

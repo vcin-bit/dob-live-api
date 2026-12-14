@@ -138,6 +138,48 @@ router.get('/summary', authenticate, fdOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// On-cost rates the P&L dashboard uses to estimate what employed officers cost on top of pay.
+// Thresholds are per month; the dashboard scales them for a weekly view.
+const DEFAULT_ONCOST_RATES = {
+  ni_rate: 15, ni_threshold_monthly: 417,
+  holiday_rate: 12.07,
+  pension_rate: 3, pension_threshold_monthly: 520,
+};
+const pnlRoles = requireRole('SUPER_ADMIN', 'COMPANY', 'FD');
+
+// GET /api/finance/pnl-settings
+// Returns the on-cost rates and each officer's employment status (employed / self_employed / ltd_company).
+router.get('/pnl-settings', authenticate, pnlRoles, async (req, res, next) => {
+  try {
+    const [{ data: company, error: cErr }, { data: hr, error: hErr }] = await Promise.all([
+      supabase.from('companies').select('pnl_oncost_rates').eq('id', req.user.company_id).single(),
+      supabase.from('officer_hr').select('user_id, employment_status').eq('company_id', req.user.company_id),
+    ]);
+    if (cErr) throw cErr;
+    if (hErr) throw hErr;
+    const employment = {};
+    for (const r of hr || []) employment[r.user_id] = r.employment_status || null;
+    res.json({ data: { rates: { ...DEFAULT_ONCOST_RATES, ...(company?.pnl_oncost_rates || {}) }, employment } });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/finance/pnl-settings — save the on-cost rates
+router.put('/pnl-settings', authenticate, pnlRoles, async (req, res, next) => {
+  try {
+    const rates = {};
+    for (const k of Object.keys(DEFAULT_ONCOST_RATES)) {
+      const n = Number(req.body?.[k]);
+      if (req.body?.[k] === undefined || req.body?.[k] === null || req.body?.[k] === '' || !Number.isFinite(n) || n < 0) {
+        return res.status(400).json({ error: `${k} must be a number of 0 or more` });
+      }
+      rates[k] = n;
+    }
+    const { error } = await supabase.from('companies').update({ pnl_oncost_rates: rates }).eq('id', req.user.company_id);
+    if (error) throw error;
+    res.json({ data: { rates } });
+  } catch (err) { next(err); }
+});
+
 // GET /api/finance/pay-summary
 // Per-officer pay for a period, broken down by site and hourly rate. Rostered-hours basis (shift_pay_lines).
 // A site appears once per pay rate so that hours x rate matches the pay shown.
