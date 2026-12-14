@@ -5,9 +5,10 @@ const { sendEmail } = require('../services/notifications');
 const { getBalances, round2, todayStr } = require('../lib/leave');
 
 // Service role key bypasses RLS — every query must filter by company_id.
-// Who can see everyone's holiday and its cost, and who can authorise leave.
+// Who can see everyone's holiday and its cost, and who can authorise leave (directors and FD).
 const viewRoles   = requireRole('SUPER_ADMIN', 'COMPANY', 'FD');
-const decideRoles = requireRole('SUPER_ADMIN', 'COMPANY');
+const decideRoles = requireRole('SUPER_ADMIN', 'COMPANY', 'FD');
+const DECIDERS = ['SUPER_ADMIN', 'COMPANY', 'FD'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const fmtDate = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -84,7 +85,7 @@ router.post('/', authenticate, async (req, res, next) => {
 
     // Tell whoever authorises leave. Never blocks the request.
     const { data: approvers } = await supabase.from('users').select('email')
-      .eq('company_id', req.user.company_id).in('role', ['SUPER_ADMIN', 'COMPANY']).eq('active', true);
+      .eq('company_id', req.user.company_id).in('role', DECIDERS).eq('active', true);
     const name = `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim();
     for (const a of approvers || []) {
       if (!a.email) continue;
@@ -99,13 +100,13 @@ router.post('/', authenticate, async (req, res, next) => {
 });
 
 // POST /api/leave/:id/cancel — an officer cancels their own request (pending, or approved and not yet started);
-// a director can cancel anyone's.
+// a director or FD can cancel anyone's.
 router.post('/:id/cancel', authenticate, async (req, res, next) => {
   try {
     const { data: row, error } = await supabase.from('leave_requests').select('*')
       .eq('id', req.params.id).eq('company_id', req.user.company_id).single();
     if (error || !row) return res.status(404).json({ error: 'Leave request not found' });
-    const isDirector = ['SUPER_ADMIN', 'COMPANY'].includes(req.user.role);
+    const isDirector = DECIDERS.includes(req.user.role);
     if (!isDirector) {
       if (row.officer_id !== req.user.id) return res.status(403).json({ error: 'Insufficient permissions' });
       if (!(row.status === 'pending' || (row.status === 'approved' && row.start_date > todayStr()))) return res.status(400).json({ error: 'This leave can no longer be cancelled. Speak to your manager.' });
@@ -158,7 +159,7 @@ router.get('/admin', authenticate, viewRoles, async (req, res, next) => {
     res.json({
       data: {
         year, rates: balances.rates, on_cost_factor: balances.on_cost_factor,
-        can_decide: ['SUPER_ADMIN', 'COMPANY'].includes(req.user.role),
+        can_decide: DECIDERS.includes(req.user.role),
         officers: balances.officers,
         totals: { owed_hours: round2(totals.owed_hours), owed_pay: round2(totals.owed_pay), owed_cost: round2(totals.owed_cost) },
         requests: (requests || []).map(r => ({ ...r, officer_name: r.officer ? `${r.officer.first_name || ''} ${r.officer.last_name || ''}`.trim() : 'Unknown', officer: undefined, rostered_shifts: clashes[r.id] || 0 })),
