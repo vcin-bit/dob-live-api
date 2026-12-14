@@ -133,6 +133,18 @@ function ProfitLoss({ user }) {
     finally { setSavingSite(null); }
   }
 
+  // Leave a site (e.g. a test site) out of the P&L, or put it back. Nothing is deleted.
+  async function setSiteHidden(site, hidden) {
+    if (hidden && !confirm(`Leave ${site.name} out of the P&L? Its shifts and records are not deleted, and you can put it back at any time.`)) return;
+    setSavingSite(site.id);
+    try {
+      await api.sites.update(site.id, { exclude_from_pnl: hidden });
+      setSites(prev => prev.map(s => s.id === site.id ? { ...s, exclude_from_pnl: hidden } : s));
+      if (hidden) setExpandedSite(null);
+    } catch (e) { alert(e.message); }
+    finally { setSavingSite(null); }
+  }
+
   // ED / SE lives on the officer's HR record, so it applies on every site.
   async function setOfficerType(officerId, name, status) {
     if (!officerId || employment[officerId] === status) return;
@@ -205,7 +217,8 @@ function ProfitLoss({ user }) {
   // Bank holiday premium is a separate £ amount — not extra hours.
   // A shift with no charge rate of its own takes the site's charge rate.
   const siteById = {};
-  sites.forEach(s => { siteById[s.id] = s; });
+  const hiddenSites = sites.filter(s => s.exclude_from_pnl);
+  sites.forEach(s => { if (!s.exclude_from_pnl) siteById[s.id] = s; });
 
   // Pass 1: every officer's line at every site
   const lines = {}; // siteId -> officerKey -> line
@@ -251,7 +264,7 @@ function ProfitLoss({ user }) {
   const grand = { hours: 0, pay: 0, bhPay: 0, moneyIn: 0, bhCharge: 0, ni: 0, hol: 0, pen: 0, equipCost: 0, costs: 0 };
   const unsetOfficers = new Set();
 
-  const siteRows = sites.map(site => {
+  const siteRows = sites.filter(s => !s.exclude_from_pnl).map(site => {
     const officers = Object.entries(lines[site.id] || {}).map(([key, o]) => {
       const totalPay = o.pay + o.bhPay;
       const share = officerPay[key] > 0 ? totalPay / officerPay[key] : 0;
@@ -529,6 +542,9 @@ function ProfitLoss({ user }) {
                                   <span>Site profit <strong style={{color: profitColor(profit)}}>{fmt(profit)}</strong></span>
                                 </div>
                               </div>
+                              <div style={{display:'flex',justifyContent:'flex-end'}}>
+                                <button type="button" className="btn btn-ghost btn-sm" style={{minHeight:'44px'}} disabled={savingSite === site.id} onClick={() => setSiteHidden(site, true)}>Leave this site out of the P&L</button>
+                              </div>
                             </div>
                           </td></tr>
                         )}
@@ -553,6 +569,17 @@ function ProfitLoss({ user }) {
               )}
               {siteRows.length === 0 && <div className="empty-state"><p>No shifts for this period</p></div>}
             </div>
+
+            {hiddenSites.length > 0 && (
+              <div style={{fontSize:'0.875rem',color:'var(--text-2)',display:'flex',flexWrap:'wrap',gap:'0.5rem 1rem',alignItems:'center'}}>
+                <span>Left out of the P&L:</span>
+                {hiddenSites.map(s => (
+                  <span key={s.id}><strong style={{color:'var(--text)'}}>{s.name}</strong>{' '}
+                    <button type="button" className="btn btn-ghost btn-sm" style={{minHeight:'44px'}} disabled={savingSite === s.id} onClick={() => setSiteHidden(s, false)}>Put back</button>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* Rates used for employed staff */}
             <div className="card" style={{display:'flex',flexWrap:'wrap',gap:'0.75rem',alignItems:'center',justifyContent:'space-between'}}>
