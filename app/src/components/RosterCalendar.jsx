@@ -6,6 +6,8 @@ const OFFICER_COLOURS = [
   '#3b82f6','#8b5cf6','#ef4444','#f59e0b','#10b981','#ec4899','#06b6d4','#f97316',
   '#6366f1','#14b8a6','#e11d48','#84cc16','#0ea5e9','#a855f7','#22c55e','#d946ef',
 ];
+// A shift with nobody assigned is a gap, shown in solid red so it cannot be missed.
+const GAP_RED = '#b91c1c';
 function officerColour(id) {
   if (!id) return '#64748b';
   let hash = 0;
@@ -278,18 +280,19 @@ export default function RosterCalendar({ siteId, user }) {
                 const sel = selected.has(s.id);
                 const bhH = getBhHours(s);
                 const hasBh = bhH > 0;
+                const gap = !s.officer_id;
                 return (
                   <div key={s.id} onClick={() => handleShiftClick(s)}
                     style={{display:'flex',alignItems:'center',gap:'0.875rem',padding:'0.75rem 1rem',borderRadius:'8px',
-                      background: hasBh ? 'rgba(220,38,38,0.05)' : 'var(--surface)',
-                      border: sel ? '2px solid var(--blue)' : hasBh ? '1px solid rgba(220,38,38,0.3)' : '1px solid var(--border)',
-                      cursor: bulkMode || isManager ? 'pointer' : 'default', borderLeft:`4px solid ${hasBh ? '#dc2626' : officerColour(s.officer_id)}`}}>
+                      background: gap ? GAP_RED : hasBh ? 'rgba(220,38,38,0.05)' : 'var(--surface)',
+                      border: sel ? '2px solid var(--blue)' : gap ? `1px solid ${GAP_RED}` : hasBh ? '1px solid rgba(220,38,38,0.3)' : '1px solid var(--border)',
+                      cursor: bulkMode || isManager ? 'pointer' : 'default', borderLeft:`4px solid ${gap ? GAP_RED : hasBh ? '#dc2626' : officerColour(s.officer_id)}`}}>
                     {bulkMode && <input type="checkbox" checked={sel} readOnly style={{width:'1rem',height:'1rem',accentColor:'var(--blue)',flexShrink:0}} />}
                     <div style={{flex:1}}>
-                      {hasBh && <div style={{fontSize:'0.6875rem',color:'#dc2626',fontWeight:700,marginBottom:'2px'}}>{bhH >= shiftHours(s) ? 'BANK HOLIDAY' : `BANK HOLIDAY (${fmtH(bhH)} of ${fmtH(shiftHours(s))})`}</div>}
-                      <div style={{fontWeight:600,fontSize:'0.9375rem'}}>{s.officer ? `${s.officer.first_name} ${s.officer.last_name}` : 'Unassigned'}</div>
-                      {!siteId && <div style={{fontSize:'0.8125rem',color:'var(--text-2)'}}>{s.site?.name || '—'}</div>}
-                      <div style={{fontSize:'0.8125rem',color:'var(--text-3)',marginTop:'2px'}}>{shiftTimeLabel(s)}</div>
+                      {hasBh && <div style={{fontSize:'0.6875rem',color: gap ? '#fff' : '#dc2626',fontWeight:700,marginBottom:'2px'}}>{bhH >= shiftHours(s) ? 'BANK HOLIDAY' : `BANK HOLIDAY (${fmtH(bhH)} of ${fmtH(shiftHours(s))})`}</div>}
+                      <div style={{fontWeight: gap ? 700 : 600,fontSize:'0.9375rem',color: gap ? '#fff' : undefined}}>{s.officer ? `${s.officer.first_name} ${s.officer.last_name}` : 'GAP: nobody assigned'}</div>
+                      {!siteId && <div style={{fontSize:'0.8125rem',color: gap ? '#fff' : 'var(--text-2)'}}>{s.site?.name || '—'}</div>}
+                      <div style={{fontSize:'0.8125rem',color: gap ? '#fff' : 'var(--text-3)',marginTop:'2px'}}>{shiftTimeLabel(s)}</div>
                       {canSeePay(user?.role) && s.pay_rate && (() => {
                         const h = shiftHours(s);
                         const rate = parseFloat(s.pay_rate);
@@ -509,12 +512,13 @@ function RotaGrid({ days, view, shiftsForDay, isToday, isManager, onShiftClick, 
                       const sel = selected.has(s.id);
                       const bhH = getBhHours(s);
                       const hasBh = bhH > 0;
+                      const gap = !s.officer_id;
                       return (
                         <div key={s.id} onClick={() => onShiftClick(s)}
                           style={{
                             padding: isCompact ? '3px 4px' : '4px 6px', borderRadius:'5px',
-                            background: hasBh ? 'rgba(220,38,38,0.1)' : col + '20',
-                            border: sel ? '2px solid var(--blue)' : hasBh ? '1px solid rgba(220,38,38,0.4)' : `1px solid ${col}40`,
+                            background: gap ? GAP_RED : hasBh ? 'rgba(220,38,38,0.1)' : col + '20',
+                            border: sel ? '2px solid var(--blue)' : gap ? `1px solid ${GAP_RED}` : hasBh ? '1px solid rgba(220,38,38,0.4)' : `1px solid ${col}40`,
                             cursor: bulkMode || isManager ? 'pointer' : 'default',
                             position:'relative',
                           }}>
@@ -522,18 +526,18 @@ function RotaGrid({ days, view, shiftsForDay, isToday, isManager, onShiftClick, 
                             <input type="checkbox" checked={sel} readOnly
                               style={{position:'absolute',top:2,left:2,width:'0.75rem',height:'0.75rem',accentColor:'var(--blue)'}} />
                           )}
-                          {hasBh && <div style={{fontSize: isCompact ? '0.5rem' : '0.5625rem',color:'#dc2626',fontWeight:700,marginLeft:bulkMode?'1rem':'0'}}>{bhH >= shiftHours(s) ? 'BANK HOLIDAY' : `BH ${fmtH(bhH)}`}</div>}
+                          {hasBh && <div style={{fontSize: isCompact ? '0.5rem' : '0.5625rem',color: gap ? '#fff' : '#dc2626',fontWeight:700,marginLeft:bulkMode?'1rem':'0'}}>{bhH >= shiftHours(s) ? 'BANK HOLIDAY' : `BH ${fmtH(bhH)}`}</div>}
                           <div style={{display:'flex',alignItems:'center',gap:'3px',marginLeft:bulkMode?'1rem':'0'}}>
                             {s.status === 'ACTIVE' && <span style={{width:5,height:5,borderRadius:'50%',background:'#4ade80',flexShrink:0,animation:'pulse 2s infinite'}} />}
-                            <span style={{fontWeight:700,fontSize: isCompact ? '0.625rem' : '0.75rem', color:'var(--text)', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis'}}>
-                              {s.officer ? `${s.officer.first_name} ${s.officer.last_name?.[0] || ''}` : '?'}
+                            <span style={{fontWeight:700,fontSize: isCompact ? '0.625rem' : '0.75rem', color: gap ? '#fff' : 'var(--text)', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis'}}>
+                              {s.officer ? `${s.officer.first_name} ${s.officer.last_name?.[0] || ''}` : 'GAP'}
                             </span>
                           </div>
-                          <div style={{fontSize: isCompact ? '0.5625rem' : '0.6875rem', color:'var(--text-2)', marginLeft:bulkMode?'1rem':'0'}}>
+                          <div style={{fontSize: isCompact ? '0.5625rem' : '0.6875rem', color: gap ? '#fff' : 'var(--text-2)', marginLeft:bulkMode?'1rem':'0'}}>
                             {shiftTimeLabel(s)}
                           </div>
                           {!isCompact && !siteId && s.site?.name && (
-                            <div style={{fontSize:'0.625rem',color:'var(--text-3)',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis',marginLeft:bulkMode?'1rem':'0'}}>{s.site.name}</div>
+                            <div style={{fontSize:'0.625rem',color: gap ? '#fff' : 'var(--text-3)',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis',marginLeft:bulkMode?'1rem':'0'}}>{s.site.name}</div>
                           )}
                           {canSeePay(user?.role) && s.pay_rate && (() => {
                             const ml = bulkMode ? '1rem' : '0';
@@ -668,7 +672,8 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
   }, [form.officer_id, form.site_id]);
 
   async function save() {
-    if (!form.site_id || !form.officer_id || !form.date) { setError('Site, officer and date are required'); return; }
+    // The officer can be left empty: the shift then shows on the roster as a gap to fill.
+    if (!form.site_id || !form.date) { setError('Site and date are required'); return; }
     setSaving(true);
     try {
       const startDt = localISOString(form.date, form.start_time);
@@ -677,7 +682,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
       if (endDt && new Date(endDt) <= new Date(startDt)) {
         adjustedEnd = localISOString(isoDate(addDays(new Date(form.date), 1)), form.end_time);
       }
-      const payload = { site_id: form.site_id, officer_id: form.officer_id, start_time: startDt, end_time: adjustedEnd, shift_type: form.shift_type, notes: form.notes?.trim() || null,
+      const payload = { site_id: form.site_id, officer_id: form.officer_id || null, start_time: startDt, end_time: adjustedEnd, shift_type: form.shift_type, notes: form.notes?.trim() || null,
         pay_rate: form.pay_rate !== '' ? parseFloat(form.pay_rate) : null,
         charge_rate: form.charge_rate !== '' ? parseFloat(form.charge_rate) : null,
         bh_hours: form.bh_hours !== '' ? parseFloat(form.bh_hours) : 0,
@@ -713,7 +718,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0.75rem'}}>
           <div className="field" style={{gridColumn:'1/-1'}}><label className="label">Date</label><input type="date" className="input" value={form.date} onChange={e => f('date', e.target.value)} /></div>
           {!siteId && <div className="field" style={{gridColumn:'1/-1'}}><label className="label">Site</label><select className="input" value={form.site_id} onChange={e => f('site_id', e.target.value)}><option value="">Select site</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
-          <div className="field" style={siteId ? {} : {gridColumn:'1/-1'}}><label className="label">Officer</label><select className="input" value={form.officer_id} onChange={e => f('officer_id', e.target.value)}><option value="">Select officer</option>{visibleOfficers.map(o => <option key={o.id} value={o.id}>{o.first_name} {o.last_name}</option>)}</select></div>
+          <div className="field" style={siteId ? {} : {gridColumn:'1/-1'}}><label className="label">Officer</label><select className="input" value={form.officer_id} onChange={e => f('officer_id', e.target.value)}><option value="">Nobody yet (shows as a gap)</option>{visibleOfficers.map(o => <option key={o.id} value={o.id}>{o.first_name} {o.last_name}</option>)}</select></div>
           {siteId && <div className="field"><label className="label">Site</label><select className="input" value={form.site_id} disabled>{sites.filter(s => s.id === siteId).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
           <div className="field"><label className="label">Start Time</label><input type="time" className="input" value={form.start_time} onChange={e => f('start_time', e.target.value)} /></div>
           <div className="field"><label className="label">End Time</label><input type="time" className="input" value={form.end_time} onChange={e => f('end_time', e.target.value)} /></div>
