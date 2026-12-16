@@ -6,6 +6,7 @@ const http = require('http');
 const supabase = require('../lib/supabase');
 const { authenticate } = require('../middleware/auth');
 const { sendEmail } = require('../services/notifications');
+const { downloadableUrl } = require('../lib/mediaUrls');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
@@ -423,7 +424,7 @@ router.post('/', authenticate, async (req, res, next) => {
     const [logoBuffer, aldiLogoBuffer, ...photoBuffers] = await Promise.all([
       downloadImage(logoUrl),
       downloadImage(aldiLogoUrl),
-      ...(media || []).map(m => m.url ? downloadImage(m.url) : Promise.resolve(null)),
+      ...(media || []).map(m => m.url ? downloadableUrl(m.url).then(downloadImage) : Promise.resolve(null)),
     ]);
 
     // Build map from OSM tiles

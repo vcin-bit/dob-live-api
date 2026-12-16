@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
+const { documentAddress } = require('../lib/mediaUrls');
 const { authenticate, requireRole } = require('../middleware/auth');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
@@ -42,7 +43,8 @@ router.get('/documents', authenticate, async (req, res, next) => {
     if (site_id)   query = query.eq('site_id', site_id);
     const { data, error } = await query;
     if (error) throw error;
-    res.json({ data });
+    // The documents bucket is private: send each file's address so it goes out as a signed link
+    res.json({ data: (data || []).map(d => ({ ...d, storage_path: documentAddress(d.storage_path) })) });
   } catch (err) { next(err); }
 });
 

@@ -7,6 +7,7 @@ const jwt     = require('jsonwebtoken');
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { expandBookingDays } = require('../lib/expectedVisits');
+const { documentAddress } = require('../lib/mediaUrls');
 
 const JWT_SECRET = process.env.JWT_SECRET || process.env.CLERK_SECRET_KEY;
 
@@ -296,7 +297,8 @@ router.get('/documents', portalAuth, async (req, res, next) => {
       supabase.from('site_folders').select('*').eq('site_id', site_id).order('name'),
       supabase.from('site_documents').select('*').eq('site_id', site_id).order('created_at', { ascending: false }),
     ]);
-    res.json({ folders: foldersRes.data || [], documents: docsRes.data || [] });
+    // The documents bucket is private: send each file's address so it goes out as a signed link
+    res.json({ folders: foldersRes.data || [], documents: (docsRes.data || []).map(d => ({ ...d, storage_path: documentAddress(d.storage_path) })) });
   } catch (err) { next(err); }
 });
 

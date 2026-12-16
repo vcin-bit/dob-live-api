@@ -39,10 +39,13 @@ app.use(morgan('combined'));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
+// Stored photos and documents are private: hand out time-limited links, never the raw address
+app.use(require('./lib/mediaUrls').mediaUrlMiddleware);
+
 
 // ── Health check (public — before auth middleware) ───────────
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', version: '2.0.0', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', version: '2.0.1', timestamp: new Date().toISOString() });
 });
 
 
