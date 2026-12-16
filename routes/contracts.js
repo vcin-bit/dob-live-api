@@ -55,6 +55,7 @@ router.get('/queries', authenticate, async (req, res, next) => {
       .order('created_at', { ascending: false });
     if (status) q = q.eq('status', status);
     if (site_id) q = q.eq('site_id', site_id);
+    if (!['SUPER_ADMIN','COMPANY','OPS_MANAGER','FD'].includes(req.user.role)) q = q.eq('raised_by', req.user.id);
     const { data, error } = await q;
     if (error) throw error;
     res.json({ data });
@@ -72,10 +73,10 @@ router.post('/queries', authenticate, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/queries/:id/respond', authenticate, async (req, res, next) => {
+router.post('/queries/:id/respond', authenticate, requireRole('SUPER_ADMIN','COMPANY','OPS_MANAGER','FD'), async (req, res, next) => {
   try {
     const { text, status } = req.body;
-    const { data: query } = await supabase.from('contract_queries').select('responses').eq('id', req.params.id).single();
+    const { data: query } = await supabase.from('contract_queries').select('responses').eq('id', req.params.id).eq('company_id', req.user.company_id).single();
     const responses = [...(query?.responses || []), {
       from: 'manager',
       name: `${req.user.first_name} ${req.user.last_name}`,

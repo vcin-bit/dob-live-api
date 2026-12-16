@@ -13,6 +13,22 @@ const ALL_FIELDS = ['name','address','city','postcode','active','client_id',
   'contract_start_date','client_company_address',
   'charge_rate','bh_charge_rate','exclude_from_pnl','contracted_hours_weekly','service_types'];
 
+// Fields that only managers may see. Officers get the operational site details only.
+const MANAGER_ROLES = ['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'];
+const MANAGER_ONLY_FIELDS = ['client_portal_pin', 'client_portal_enabled',
+  'client_contact_name', 'client_contact_email', 'client_contact_phone',
+  'client_company_address', 'contract_start_date', 'contracted_hours_weekly', 'exclude_from_pnl'];
+function stripManagerOnlyFields(payload, user) {
+  if (user && MANAGER_ROLES.includes(user.role)) return payload;
+  const strip = site => {
+    if (!site || typeof site !== 'object') return site;
+    const out = { ...site };
+    MANAGER_ONLY_FIELDS.forEach(f => { delete out[f]; });
+    return out;
+  };
+  return Array.isArray(payload) ? payload.map(strip) : strip(payload);
+}
+
 router.get('/', authenticate, async (req, res, next) => {
   try {
     const { data, error } = await supabase
@@ -21,7 +37,7 @@ router.get('/', authenticate, async (req, res, next) => {
       .eq('company_id', req.user.company_id)
       .order('name');
     if (error) throw error;
-    res.json({ data: stripFinancialFields(data, req.user) });
+    res.json({ data: stripManagerOnlyFields(stripFinancialFields(data, req.user), req.user) });
   } catch (err) { next(err); }
 });
 
@@ -30,7 +46,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
     const { data, error } = await supabase
       .from('sites').select('*').eq('id', req.params.id).eq('company_id', req.user.company_id).single();
     if (error || !data) return res.status(404).json({ error: 'Site not found' });
-    res.json({ data: stripFinancialFields(data, req.user) });
+    res.json({ data: stripManagerOnlyFields(stripFinancialFields(data, req.user), req.user) });
   } catch (err) { next(err); }
 });
 

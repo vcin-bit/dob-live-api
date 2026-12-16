@@ -10,6 +10,7 @@ router.get('/me', authenticate, async (req, res, next) => {
     const { data, error } = await supabase
       .from('companies').select('*').eq('id', req.user.company_id).single();
     if (error) throw error;
+    if (data && !['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'].includes(req.user.role)) delete data.pnl_oncost_rates;
     res.json({ data });
   } catch (err) { next(err); }
 });

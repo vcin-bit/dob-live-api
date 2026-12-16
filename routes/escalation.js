@@ -196,6 +196,10 @@ async function triggerEscalation(officer, siteId, type, message, lat, lng) {
 // 0=clear, 1=SMS to officer, 2=call officer, 3=call officer again, 4=escalated to manager
 router.post('/cron-check', async (req, res) => {
   try {
+    const secret = req.headers['x-cron-secret'];
+    if (secret !== process.env.CRON_SECRET && process.env.CRON_SECRET) {
+      return res.status(401).json({ error: 'Unauthorised' });
+    }
     const twilio = getTwilio();
     const now = new Date();
     const results = { checked: 0, alerts: 0, details: [] };
@@ -325,7 +329,7 @@ router.post('/cron-check', async (req, res) => {
 });
 
 // POST /api/escalation/test — temporary test endpoint
-router.post('/test', async (req, res) => {
+router.post('/test', authenticate, requireRole('SUPER_ADMIN', 'FD'), async (req, res) => {
   try {
     const twilio = getTwilio();
     if (!twilio) return res.status(500).json({ error: 'Twilio not configured', sid: process.env.TWILIO_ACCOUNT_SID ? 'SID set' : 'SID missing', phone: process.env.TWILIO_PHONE_NUMBER || 'missing' });

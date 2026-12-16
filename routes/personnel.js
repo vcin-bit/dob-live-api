@@ -49,7 +49,9 @@ router.patch('/:userId/employment/:id', authenticate, async (req, res, next) => 
   try {
     const allowed = ['employer_name','job_title','start_date','end_date','is_current','reason_for_leaving'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
-    const { data, error } = await supabase.from('employment_history').update(updates).eq('id', req.params.id).eq('company_id', req.user.company_id).select().single();
+    let q = supabase.from('employment_history').update(updates).eq('id', req.params.id).eq('company_id', req.user.company_id);
+    if (!HR_ROLES.includes(req.user.role)) q = q.eq('user_id', req.user.id);
+    const { data, error } = await q.select().single();
     if (error) throw error;
     res.json({ data });
   } catch (err) { next(err); }
@@ -57,7 +59,9 @@ router.patch('/:userId/employment/:id', authenticate, async (req, res, next) => 
 
 router.delete('/:userId/employment/:id', authenticate, async (req, res, next) => {
   try {
-    await supabase.from('employment_history').delete().eq('id', req.params.id).eq('company_id', req.user.company_id);
+    let q = supabase.from('employment_history').delete().eq('id', req.params.id).eq('company_id', req.user.company_id);
+    if (!HR_ROLES.includes(req.user.role)) q = q.eq('user_id', req.user.id);
+    await q;
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -79,7 +83,9 @@ router.post('/:userId/address', authenticate, async (req, res, next) => {
 
 router.delete('/:userId/address/:id', authenticate, async (req, res, next) => {
   try {
-    await supabase.from('address_history').delete().eq('id', req.params.id).eq('company_id', req.user.company_id);
+    let q = supabase.from('address_history').delete().eq('id', req.params.id).eq('company_id', req.user.company_id);
+    if (!HR_ROLES.includes(req.user.role)) q = q.eq('user_id', req.user.id);
+    await q;
     res.json({ success: true });
   } catch (err) { next(err); }
 });

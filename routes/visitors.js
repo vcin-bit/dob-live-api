@@ -115,6 +115,10 @@ router.delete('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_M
 // POST /api/visitors/expire — auto sign-out visitors still on site at midnight
 router.post('/expire', async (req, res) => {
   try {
+    const secret = req.headers['x-cron-secret'];
+    if (secret !== process.env.CRON_SECRET && process.env.CRON_SECRET) {
+      return res.status(401).json({ error: 'Unauthorised' });
+    }
     const now = new Date();
     const { data, error } = await supabase
       .from('visitors')

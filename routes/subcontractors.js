@@ -7,7 +7,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 const MANAGER = ['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'];
 
 // GET / — list all subcontractors for company
-router.get('/', authenticate, async (req, res, next) => {
+router.get('/', authenticate, requireRole(...MANAGER), async (req, res, next) => {
   try {
     const { data: subs, error } = await supabase
       .from('subcontractors')
@@ -45,7 +45,7 @@ router.get('/', authenticate, async (req, res, next) => {
 });
 
 // GET /:id — single subcontractor with sites + documents
-router.get('/:id', authenticate, async (req, res, next) => {
+router.get('/:id', authenticate, requireRole(...MANAGER), async (req, res, next) => {
   try {
     const { data: sub, error } = await supabase
       .from('subcontractors')
@@ -227,7 +227,7 @@ router.delete('/:id/documents/:docId', authenticate, requireRole(...MANAGER), as
 });
 
 // GET /:id/documents/:docId/signed — signed URL
-router.get('/:id/documents/:docId/signed', authenticate, async (req, res, next) => {
+router.get('/:id/documents/:docId/signed', authenticate, requireRole(...MANAGER), async (req, res, next) => {
   try {
     const { data: doc } = await supabase.from('subcontractor_documents').select('storage_path').eq('id', req.params.docId).eq('company_id', req.user.company_id).single();
     if (!doc?.storage_path) return res.status(404).json({ error: 'Not found' });

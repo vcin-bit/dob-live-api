@@ -3,7 +3,7 @@ const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 
 // GET /api/id-cards/summary — company-wide card status counts
-router.get('/summary', authenticate, async (req, res, next) => {
+router.get('/summary', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'), async (req, res, next) => {
   try {
     const { data, error } = await supabase
       .from('officer_id_cards')
@@ -41,6 +41,9 @@ router.get('/company', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_
 // GET /api/id-cards/:userId — get cards for an officer
 router.get('/:userId', authenticate, async (req, res, next) => {
   try {
+    if (req.params.userId !== req.user.id && !['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'Insufficient permissions' });
+    }
     const { data, error } = await supabase
       .from('officer_id_cards')
       .select('*, issued_by_user:users!officer_id_cards_issued_by_fkey(first_name, last_name)')
@@ -109,6 +112,9 @@ router.get('/:id/pdf', authenticate, async (req, res, next) => {
       .single();
     if (error) { console.error('[IDCard PDF] Query error:', error.message); return res.status(500).json({ error: error.message }); }
     if (!card) return res.status(404).json({ error: 'Card not found' });
+    if (card.user_id !== req.user.id && !['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'Insufficient permissions' });
+    }
 
     const { data: company } = await supabase.from('companies').select('name, logo_url').eq('id', req.user.company_id).single();
 

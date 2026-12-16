@@ -110,6 +110,9 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
 // GET /api/users/:id/sites — sites assigned to an officer
 router.get('/:id/sites', authenticate, async (req, res, next) => {
   try {
+    if (req.params.id !== req.user.id && !['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'Insufficient permissions' });
+    }
     const { data, error } = await supabase
       .from('officer_sites')
       .select('site:sites(id, name, address)')
