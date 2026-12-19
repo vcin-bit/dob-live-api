@@ -213,6 +213,8 @@ router.post('/cron-check', async (req, res) => {
 
     for (const shift of activeShifts) {
       if (!shift.officer?.id || !shift.officer?.first_name) continue;
+      // A manager can mark a single shift as not needing safety check calls
+      if (shift.check_calls_required === false) continue;
       results.checked++;
 
       const officerName = `${shift.officer.first_name} ${shift.officer.last_name}`;
