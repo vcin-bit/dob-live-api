@@ -45,7 +45,7 @@ app.use(require('./lib/mediaUrls').mediaUrlMiddleware);
 
 // ── Health check (public — before auth middleware) ───────────
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', version: '2.0.1', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', version: '2.0.2', timestamp: new Date().toISOString() });
 });
 
 

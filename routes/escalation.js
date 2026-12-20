@@ -196,10 +196,6 @@ async function triggerEscalation(officer, siteId, type, message, lat, lng) {
 // 0=clear, 1=SMS to officer, 2=call officer, 3=call officer again, 4=escalated to manager
 router.post('/cron-check', async (req, res) => {
   try {
-    const secret = req.headers['x-cron-secret'];
-    if (secret !== process.env.CRON_SECRET && process.env.CRON_SECRET) {
-      return res.status(401).json({ error: 'Unauthorised' });
-    }
     const twilio = getTwilio();
     const now = new Date();
     const results = { checked: 0, alerts: 0, details: [] };
