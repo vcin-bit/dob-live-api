@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation, useParams, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, setOfficerView } from '../lib/api';
 import { LOG_TYPES, LOG_TYPE_CONFIG, formatDateTime, getRelativeTime } from '../lib/constants';
 import { LogEntryScreen, LogHistoryScreen } from './OfficerLog';
 import { TasksScreen } from './OfficerTasks';
@@ -464,6 +464,12 @@ function OfficerHeader({ user, selectedSite, activeShift, onSignOut }) {
       <div style={{textAlign:'right',minWidth:0,overflow:'hidden'}}>
         {selectedSite && <div style={{fontSize:'0.8125rem',fontWeight:500,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:'160px'}}>{selectedSite.name}</div>}
         <div style={{fontSize:'0.75rem',color:'rgba(255,255,255,0.5)'}}>{user.first_name} {user.last_name}</div>
+        {user.actual_role === 'OPS_MANAGER' && (
+          <button onClick={() => setOfficerView(false)}
+            style={{marginTop:'0.25rem',padding:'0.25rem 0.5rem',fontSize:'0.6875rem',fontWeight:600,color:'#fff',background:'#1a52a8',border:'none',borderRadius:'4px',cursor:'pointer'}}>
+            Manager view
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { stripFinancialFields } = require('../lib/redact');
+const { stripFinancialFields, canWriteFinancialFields, dropFinancialWrites } = require('../lib/redact');
 const { resolvePayRate } = require('../lib/resolvePayRate');
 const { findApprovedLeave } = require('../lib/leave');
 
@@ -125,7 +125,9 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
   try {
     // pay_rate from the client is ignored — always resolved server-side from officer_rates.
     // pattern_id is optional: if provided, its pay_rate is used as a fallback.
-    const { site_id, officer_id, start_time, end_time, charge_rate, notes, shift_type, bh_hours, bh_pay_rate, bh_charge_rate, pattern_id } = req.body;
+    const { site_id, officer_id, start_time, end_time, notes, shift_type, pattern_id } = req.body;
+    // Charge rates and bank holiday figures are only accepted from roles that can see them.
+    const { charge_rate, bh_hours, bh_pay_rate, bh_charge_rate } = canWriteFinancialFields(req.user) ? req.body : {};
 
     const clash = await leaveClash(req.user.company_id, officer_id, start_time, end_time)
       || await shiftClash(req.user.company_id, officer_id, site_id, start_time, end_time);
@@ -177,7 +179,7 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
       .single();
     if (error) throw error;
 
-    const response = { data };
+    const response = { data: stripFinancialFields(data, req.user) };
     if (warning) response.warning = warning;
     res.status(201).json(response);
   } catch (err) { next(err); }
@@ -188,6 +190,9 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
   try {
     const allowed = ['site_id', 'officer_id', 'start_time', 'end_time', 'status', 'pay_rate', 'charge_rate', 'notes', 'checked_in_at', 'checked_out_at', 'shift_type', 'bh_hours', 'bh_pay_rate', 'bh_charge_rate', 'roster_locked'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
+    // A role that cannot see pay, charge and bank holiday figures is sent them blank, so anything
+    // it sends back for them is dropped rather than saved over the real values.
+    dropFinancialWrites(updates, req.user);
 
     // Block putting an officer on a shift that falls in their approved holiday, or that overlaps
     // another shift of theirs. Only checked when the officer or times actually change, so other
@@ -283,7 +288,7 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
       .select()
       .single();
     if (error) throw error;
-    res.json({ data });
+    res.json({ data: stripFinancialFields(data, req.user) });
   } catch (err) { next(err); }
 });
 

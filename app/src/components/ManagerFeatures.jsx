@@ -564,7 +564,7 @@ function RatesScreen({ user }) {
   async function load() {
     const [rr, ur, sr] = await Promise.all([api.rates.list(), api.users.list(), api.sites.list()]);
     setRates(rr.data||[]);
-    setOfficers((ur.data||[]).filter(u=>u.role==='OFFICER'));
+    setOfficers((ur.data||[]).filter(u=>['OFFICER','OPS_MANAGER'].includes(u.role)));
     setSites(sr.data||[]);
     setLoading(false);
   }

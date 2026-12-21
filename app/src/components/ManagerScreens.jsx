@@ -957,7 +957,7 @@ function LogReview({ user }) {
         ]);
         setLogs(logsRes.data || []);
         setSites(sitesRes.data || []);
-        setOfficers((usersRes.data || []).filter(u => u.role === 'OFFICER').sort((a,b) => (a.last_name||'').localeCompare(b.last_name||'')));
+        setOfficers((usersRes.data || []).filter(u => ['OFFICER','OPS_MANAGER'].includes(u.role)).sort((a,b) => (a.last_name||'').localeCompare(b.last_name||'')));
       } catch (err) { setError(err.message); }
       finally { setLoading(false); }
     }
@@ -1612,7 +1612,7 @@ function TaskAssignment({ user }) {
         api.sites.list(),
       ]);
       setTasks(tasksRes.data || []);
-      setOfficers(officersRes.data?.filter(u => u.role === 'OFFICER') || []);
+      setOfficers(officersRes.data?.filter(u => ['OFFICER','OPS_MANAGER'].includes(u.role)) || []);
       setSites(sitesRes.data || []);
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
@@ -1895,7 +1895,7 @@ function SiteDetail({ user }) {
         setRecentLogs(logsRes.data || []);
         setShifts(shiftsRes.data || []);
         // Load site assignments for each officer to find who's assigned here
-        const officers = (usersRes.data || []).filter(u => u.role === 'OFFICER');
+        const officers = (usersRes.data || []).filter(u => ['OFFICER','OPS_MANAGER'].includes(u.role));
         const withSites = await Promise.all(officers.map(async o => {
           try {
             const res = await api.officerSites.list(o.id);

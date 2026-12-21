@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { stripFinancialFields } = require('../lib/redact');
+const { stripFinancialFields, dropFinancialWrites } = require('../lib/redact');
 
 const ALL_FIELDS = ['name','address','city','postcode','active','client_id',
   'contact_name','contact_phone','contact_email',
@@ -53,24 +53,27 @@ router.get('/:id', authenticate, async (req, res, next) => {
 router.post('/', authenticate, requireRole('SUPER_ADMIN','COMPANY','OPS_MANAGER','FD'), async (req, res, next) => {
   try {
     const payload = Object.fromEntries(Object.entries(req.body).filter(([k]) => ALL_FIELDS.includes(k)));
+    dropFinancialWrites(payload, req.user);
     if (!payload.name) return res.status(400).json({ error: 'Site name is required' });
     payload.company_id = req.user.company_id;
     if (payload.geofence_lat) payload.geofence_lat = parseFloat(payload.geofence_lat);
     if (payload.geofence_lng) payload.geofence_lng = parseFloat(payload.geofence_lng);
     const { data, error } = await supabase.from('sites').insert(payload).select().single();
     if (error) throw error;
-    res.status(201).json({ data });
+    res.status(201).json({ data: stripFinancialFields(data, req.user) });
   } catch (err) { next(err); }
 });
 
 router.patch('/:id', authenticate, requireRole('SUPER_ADMIN','COMPANY','OPS_MANAGER','FD'), async (req, res, next) => {
   try {
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => ALL_FIELDS.includes(k)));
+    // A role that cannot see the charge rates is sent them blank; do not let it save the blanks back.
+    dropFinancialWrites(updates, req.user);
     if (updates.geofence_lat) updates.geofence_lat = parseFloat(updates.geofence_lat);
     if (updates.geofence_lng) updates.geofence_lng = parseFloat(updates.geofence_lng);
     const { data, error } = await supabase.from('sites').update(updates).eq('id', req.params.id).eq('company_id', req.user.company_id).select().single();
     if (error) throw error;
-    res.json({ data });
+    res.json({ data: stripFinancialFields(data, req.user) });
   } catch (err) { next(err); }
 });
 

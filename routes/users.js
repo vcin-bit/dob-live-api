@@ -95,6 +95,12 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
   try {
     const allowed = ['first_name', 'last_name', 'phone', 'sia_licence_number', 'sia_licence_type', 'sia_expiry_date', 'sia_licence_type_2', 'sia_licence_number_2', 'sia_expiry_date_2', 'bs7858_clearance_date', 'bs7858_expiry_date', 'active', 'role', 'is_route_planner', 'permissions', 'employee_number'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
+    // Only admins and FDs may change a role or dashboard access. An Ops Manager could otherwise
+    // promote their own login and see figures hidden from them.
+    if (!['SUPER_ADMIN', 'COMPANY', 'FD'].includes(req.user.role)) {
+      delete updates.role;
+      delete updates.permissions;
+    }
     const { data, error } = await supabase
       .from('users')
       .update(updates)

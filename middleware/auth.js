@@ -59,6 +59,15 @@ async function resolveUser(req, res, next) {
       if (company?.logo_url) user.logo_url = company.logo_url;
     } catch {}
 
+    // An Ops Manager who also works shifts can use the officer app. In officer view the app sends
+    // X-View-As: officer and the request is then handled exactly as an officer's: own shifts, own
+    // pay, no manager routes. This only ever lowers what the request can do. actual_role lets the
+    // app know the login can switch back.
+    if (user.role === 'OPS_MANAGER') {
+      user.actual_role = 'OPS_MANAGER';
+      if (String(req.headers['x-view-as'] || '').toLowerCase() === 'officer') user.role = 'OFFICER';
+    }
+
     req.user = user;
     next();
   } catch (err) { next(err); }

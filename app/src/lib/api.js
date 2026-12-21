@@ -10,6 +10,20 @@ class ApiError extends Error {
   }
 }
 
+// Officer view: an Ops Manager who also works shifts can switch this login to the officer app.
+// While it is on, every request is marked so the server handles it exactly as an officer's.
+const VIEW_KEY = 'dob_view_as';
+function isOfficerView() {
+  try { return localStorage.getItem(VIEW_KEY) === 'officer'; } catch { return false; }
+}
+function setOfficerView(on) {
+  try {
+    if (on) localStorage.setItem(VIEW_KEY, 'officer');
+    else localStorage.removeItem(VIEW_KEY);
+  } catch {}
+  window.location.assign('/');
+}
+
 // Helper: race a promise against a timeout
 function withTimeout(promise, ms, label) {
   return Promise.race([
@@ -29,6 +43,7 @@ async function request(endpoint, options = {}) {
     const config = {
       headers: {
         'Content-Type': 'application/json',
+        ...(isOfficerView() ? { 'X-View-As': 'officer' } : {}),
         ...options.headers,
       },
       ...options,
@@ -603,4 +618,4 @@ export const api = {
   },
 };
 
-export { ApiError };
+export { ApiError, isOfficerView, setOfficerView };

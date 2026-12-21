@@ -68,6 +68,9 @@ function getBhChargeRate(s) { return parseFloat(s.bh_charge_rate) || parseFloat(
 
 function canSeePay(role) { return ['COMPANY','OPS_MANAGER','SUPER_ADMIN','FD'].includes(role); }
 function canSeeCharge(role) { return ['COMPANY','SUPER_ADMIN','FD'].includes(role); }
+// The server only sends pay, charge and bank holiday figures to these roles. Anyone else gets them
+// blank, so the shift form must neither show the boxes nor send them back when saving.
+function canEditMoney(role) { return ['SUPER_ADMIN','FD'].includes(role); }
 
 function statusBadge(status) {
   switch (status) {
@@ -128,7 +131,7 @@ export default function RosterCalendar({ siteId, user }) {
         api.rates.list().catch(() => ({ data: [] })),
       ]);
       setShifts(shiftsRes.data || []);
-      const allOfficers = (usersRes.data || []).filter(u => u.role === 'OFFICER')
+      const allOfficers = (usersRes.data || []).filter(u => ['OFFICER','OPS_MANAGER'].includes(u.role))
         .sort((a, b) => (a.last_name || '').localeCompare(b.last_name || '') || (a.first_name || '').localeCompare(b.first_name || ''));
       setOfficers(allOfficers);
       setSites(sitesRes.data || []);
@@ -682,13 +685,14 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
       if (endDt && new Date(endDt) <= new Date(startDt)) {
         adjustedEnd = localISOString(isoDate(addDays(new Date(form.date), 1)), form.end_time);
       }
-      const payload = { site_id: form.site_id, officer_id: form.officer_id || null, start_time: startDt, end_time: adjustedEnd, shift_type: form.shift_type, notes: form.notes?.trim() || null,
-        pay_rate: form.pay_rate !== '' ? parseFloat(form.pay_rate) : null,
-        charge_rate: form.charge_rate !== '' ? parseFloat(form.charge_rate) : null,
-        bh_hours: form.bh_hours !== '' ? parseFloat(form.bh_hours) : 0,
-        bh_pay_rate: form.bh_pay_rate !== '' ? parseFloat(form.bh_pay_rate) : null,
-        bh_charge_rate: form.bh_charge_rate !== '' ? parseFloat(form.bh_charge_rate) : null,
-      };
+      const payload = { site_id: form.site_id, officer_id: form.officer_id || null, start_time: startDt, end_time: adjustedEnd, shift_type: form.shift_type, notes: form.notes?.trim() || null };
+      if (canEditMoney(user?.role)) {
+        payload.pay_rate = form.pay_rate !== '' ? parseFloat(form.pay_rate) : null;
+        payload.charge_rate = form.charge_rate !== '' ? parseFloat(form.charge_rate) : null;
+        payload.bh_hours = form.bh_hours !== '' ? parseFloat(form.bh_hours) : 0;
+        payload.bh_pay_rate = form.bh_pay_rate !== '' ? parseFloat(form.bh_pay_rate) : null;
+        payload.bh_charge_rate = form.bh_charge_rate !== '' ? parseFloat(form.bh_charge_rate) : null;
+      }
       if (isExisting && form.actual_start) {
         payload.checked_in_at = localISOString(form.date, form.actual_start);
       }
@@ -747,7 +751,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
           <div className="field" style={{gridColumn:'1/-1'}}><label className="label">Notes</label><input className="input" value={form.notes} onChange={e => f('notes', e.target.value)} placeholder="Optional notes" /></div>
         </div>
         {/* Pay & Charge rates */}
-        {canSeePay(user?.role) && (
+        {canEditMoney(user?.role) && (
           <div style={{display:'grid',gridTemplateColumns: canSeeCharge(user?.role) ? '1fr 1fr' : '1fr',gap:'0.75rem',marginTop:'0.75rem'}}>
             <div className="field">
               <label className="label">Pay Rate (£/hr)</label>
@@ -762,7 +766,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
           </div>
         )}
         {/* Bank Holiday Hours */}
-        {canSeePay(user?.role) && (
+        {canEditMoney(user?.role) && (
           <div style={{marginTop:'0.75rem',borderTop:'1px solid var(--border)',paddingTop:'0.75rem'}}>
             <div style={{fontSize:'0.75rem',fontWeight:700,color:'#dc2626',marginBottom:'0.5rem'}}>Bank Holiday Hours</div>
             <div style={{display:'grid',gridTemplateColumns: canSeeCharge(user?.role) ? '1fr 1fr 1fr' : '1fr 1fr',gap:'0.75rem'}}>
@@ -784,7 +788,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
           </div>
         )}
         {/* Pay preview */}
-        {form.start_time && form.end_time && form.date && canSeePay(user?.role) && (() => {
+        {form.start_time && form.end_time && form.date && canEditMoney(user?.role) && (() => {
           const startDt = new Date(`${form.date}T${form.start_time}:00`);
           let endDt = new Date(`${form.date}T${form.end_time}:00`);
           if (endDt <= startDt) endDt = new Date(`${isoDate(addDays(new Date(form.date), 1))}T${form.end_time}:00`);

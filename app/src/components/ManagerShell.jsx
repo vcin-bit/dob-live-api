@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation, useParams, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, setOfficerView } from '../lib/api';
 import { LOG_TYPES, LOG_TYPE_CONFIG, formatDateTime, getRelativeTime } from '../lib/constants';
 import { ManagerDashboard, SiteManagement, LogReview, TaskAssignment, SiteDetail, TeamManagement, Reporting, OnDutyScreen, PatrolHistoryScreen, ExpectedVisitorsScreen, TenantDirectoryScreen, DistributionListScreen } from './ManagerScreens';
 import { ProfitLoss, ShiftRoster } from './RosterPnL';
@@ -313,6 +313,14 @@ function ManagerSidebar({ user, open, onClose }) {
       <div className="sidebar-footer">
         <div className="sidebar-user-name">{user.first_name} {user.last_name}</div>
         <div className="sidebar-user-email">{user.email}</div>
+        {user.actual_role === 'OPS_MANAGER' && (
+          <button
+            onClick={() => setOfficerView(true)}
+            style={{display:'block',width:'100%',marginTop:'0.75rem',padding:'0.5rem 0.75rem',fontSize:'0.8125rem',fontWeight:600,color:'#fff',background:'#1a52a8',border:'none',borderRadius:'6px',cursor:'pointer'}}
+          >
+            Switch to officer view
+          </button>
+        )}
         <button
           onClick={() => signOut()}
           style={{marginTop:'0.75rem',fontSize:'0.8125rem',color:'rgba(255,255,255,0.4)',background:'none',border:'none',cursor:'pointer',padding:0}}
