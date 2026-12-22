@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 
 const OUTCOME = {
   answered: { label: 'Answered', cls: 'badge-success' },
+  followup: { label: 'Asked for details', cls: 'badge-neutral' },
   office: { label: 'Passed to office', cls: 'badge-warning' },
   failed: { label: 'Passed to office', cls: 'badge-warning' },
   urgent: { label: 'Urgent', cls: 'badge-danger' },

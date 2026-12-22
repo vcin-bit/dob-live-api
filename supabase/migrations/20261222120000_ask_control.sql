@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS public.control_messages (
   question    text NOT NULL,
   answer      text,
   source      text,
-  outcome     text NOT NULL CHECK (outcome IN ('answered','office','urgent','failed')),
+  outcome     text NOT NULL CHECK (outcome IN ('answered','followup','office','urgent','failed')),
   reminders   jsonb NOT NULL DEFAULT '[]'::jsonb,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
