@@ -50,6 +50,9 @@ function OfficerApp({ user }) {
   const [siteChecks, setSiteChecks] = useState([]);
   const [checksCompleted, setChecksCompleted] = useState(false);
   const [checkStates, setCheckStates] = useState({});
+  // Published Assignment Instructions this officer has not yet signed at the current revision
+  const [signOnAI, setSignOnAI] = useState(null);
+  const [aiSigning, setAiSigning] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -72,6 +75,11 @@ function OfficerApp({ user }) {
       try {
         const checksRes = await api.siteChecks.list(selectedSite.id);
         setSiteChecks(checksRes.data || []);
+      } catch {}
+      // Assignment Instructions must be signed at the current revision before going on duty
+      try {
+        const aiRes = await api.siteAI.published(selectedSite.id);
+        setSignOnAI(aiRes.data && !aiRes.data.declared ? aiRes.data : null);
       } catch {}
 
       setHandover({
@@ -343,8 +351,36 @@ function OfficerApp({ user }) {
               </div>
             )}
 
-            {/* Step 3: Site checks (if configured) */}
-            {handoverAcked && siteChecks.length > 0 && !checksCompleted && (
+            {/* Step 3: Assignment Instructions — read and sign the current revision */}
+            {handoverAcked && signOnAI && (
+              <div style={{textAlign:'left',width:'100%'}}>
+                <div style={{fontSize:'0.75rem',fontWeight:700,color:'#f59e0b',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'0.5rem'}}>Assignment Instructions — Rev {signOnAI.revision}</div>
+                <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.4)',marginBottom:'0.75rem'}}>Read every section, then sign before going on duty.</div>
+                <div style={{display:'flex',flexDirection:'column',gap:'0.625rem',marginBottom:'1rem'}}>
+                  {(signOnAI.sections || []).map((sec, i) => (
+                    <div key={i} style={{padding:'0.875rem',background:'rgba(255,255,255,0.04)',border:'1px solid rgba(255,255,255,0.08)',borderRadius:'8px'}}>
+                      <div style={{fontWeight:600,marginBottom:'0.375rem',color:'#fff',fontSize:'0.875rem'}}>
+                        <span style={{color:'#60a5fa',marginRight:'0.375rem'}}>{i + 1}.</span>{sec.title}
+                      </div>
+                      <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.6)',whiteSpace:'pre-line',lineHeight:1.6}}>{sec.content}</div>
+                    </div>
+                  ))}
+                </div>
+                <button disabled={aiSigning} onClick={async () => {
+                  try {
+                    setAiSigning(true);
+                    await api.siteAI.declare(selectedSite.id);
+                    setSignOnAI(null);
+                  } catch (e) { alert(e.details?.message || e.message); }
+                  finally { setAiSigning(false); }
+                }} style={{width:'100%',padding:'16px',background:'rgba(245,158,11,0.15)',border:'2px solid rgba(245,158,11,0.5)',borderRadius:'12px',color:'#fbbf24',fontSize:'1rem',fontWeight:700,cursor:'pointer'}}>
+                  {aiSigning ? 'SIGNING…' : 'I HAVE READ, UNDERSTOOD AND WILL COMPLY'}
+                </button>
+              </div>
+            )}
+
+            {/* Step 4: Site checks (if configured) */}
+            {handoverAcked && !signOnAI && siteChecks.length > 0 && !checksCompleted && (
               <div style={{textAlign:'left',width:'100%'}}>
                 <div style={{fontSize:'0.75rem',fontWeight:700,color:'#f59e0b',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'0.75rem'}}>Start-of-Shift Checks</div>
                 <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.4)',marginBottom:'0.75rem'}}>Complete all checks before going on duty.</div>
@@ -376,8 +412,8 @@ function OfficerApp({ user }) {
               </div>
             )}
 
-            {/* Step 4: Go on duty */}
-            {handoverAcked && (siteChecks.length === 0 || checksCompleted) && (
+            {/* Step 5: Go on duty */}
+            {handoverAcked && !signOnAI && (siteChecks.length === 0 || checksCompleted) && (
               <button onClick={async () => {
                 // Save site checks if any
                 if (siteChecks.length > 0 && activeShift?.id) {
