@@ -6,6 +6,10 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 
 
 // ── Named patrol routes ───────────────────────────────────────────────────────
 
+// A checkpoint photo is only worth storing once it has been uploaded. A "blob:" address
+// is a preview that exists on one phone only and shows as a broken picture to everyone else.
+const uploadedImage = url => (typeof url === 'string' && url.startsWith('https://') ? url : null);
+
 // GET /api/patrols/routes?site_id=
 router.get('/routes', authenticate, async (req, res, next) => {
   try {
@@ -36,7 +40,8 @@ router.post('/routes', authenticate, async (req, res, next) => {
       const rows = checkpoints.map((cp, i) => ({
         route_id: route.id, name: cp.name, instructions: cp.instructions || '',
         order_index: cp.order_index ?? i, lat: cp.lat || null, lng: cp.lng || null,
-        image_url: cp.image_url || null, what_to_look_for: cp.what_to_look_for || null,
+        image_url: uploadedImage(cp.image_url), what_to_look_for: cp.what_to_look_for || null,
+        is_critical: !!cp.is_critical,
       }));
       await supabase.from('named_patrol_checkpoints').insert(rows);
     }
@@ -60,7 +65,8 @@ router.put('/routes/:id', authenticate, async (req, res, next) => {
       const rows = checkpoints.map((cp, i) => ({
         route_id: req.params.id, name: cp.name, instructions: cp.instructions || '',
         order_index: cp.order_index ?? i, lat: cp.lat || null, lng: cp.lng || null,
-        image_url: cp.image_url || null, what_to_look_for: cp.what_to_look_for || null,
+        image_url: uploadedImage(cp.image_url), what_to_look_for: cp.what_to_look_for || null,
+        is_critical: !!cp.is_critical,
       }));
       await supabase.from('named_patrol_checkpoints').insert(rows);
     }

@@ -53,6 +53,58 @@ async function stampPhoto(source, siteName, pos, takenAt) {
   }
 }
 
+// Distance in metres between two GPS positions
+function metresBetween(a, b) {
+  if (!a || !b || a.lat == null || b.lat == null) return null;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat/2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng/2) ** 2;
+  return Math.round(6371000 * 2 * Math.asin(Math.sqrt(h)));
+}
+
+// ── Spoken patrol guidance ───────────────────────────────────────────────────
+// The officer should be told where to go and when they have arrived, not have to work it
+// out from the screen. Phones only allow sound after a tap, so it is switched on by the
+// Start Patrol tap (or the first tap on the screen when a patrol is already running).
+const SOUND_KEY = 'dob_patrol_sound';
+let audioCtx = null;
+function unlockPatrolSound() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC && !audioCtx) audioCtx = new AC();
+    if (audioCtx?.state === 'suspended') audioCtx.resume();
+    if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); }
+  } catch {}
+}
+function playTones(tones) {
+  try {
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    let t = audioCtx.currentTime + 0.02;
+    tones.forEach(([freq, secs]) => {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.9, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + secs);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + secs + 0.02);
+      t += secs + 0.06;
+    });
+  } catch {}
+}
+function sayAloud(text, { delay = 0 } = {}) {
+  try {
+    if (!window.speechSynthesis || !text) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-GB'; u.rate = 0.95; u.volume = 1;
+    setTimeout(() => { try { window.speechSynthesis.speak(u); } catch {} }, delay);
+  } catch {}
+}
+const ARRIVED_TONES = [[660, 0.16], [880, 0.28]];
+const CRITICAL_TONES = [[988, 0.22], [740, 0.22], [988, 0.22], [740, 0.22], [988, 0.4]];
+
 export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   const navigate = useNavigate();
   const watchRef = useRef(null);
@@ -163,9 +215,42 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
+  const accuracyRef = useRef(null);
+  const routeLayerRef = useRef(null);
+  const guideLineRef = useRef(null);
+  const followRef = useRef(true);
+  const framedForRef = useRef(null);
+  const [mapReady, setMapReady] = useState(0);
+  const [following, setFollowing] = useState(true);
+  const [mapBig, setMapBig] = useState(false);
+  const [zoomPhoto, setZoomPhoto] = useState(null);
+  const [soundOn, setSoundOn] = useState(() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } });
+  const soundOnRef = useRef(soundOn);
+  const announcedRef = useRef({ arrived: null, next: null, finished: false });
+
+  function toggleSound() {
+    const on = !soundOn;
+    setSoundOn(on); soundOnRef.current = on;
+    try { localStorage.setItem(SOUND_KEY, on ? 'on' : 'off'); } catch {}
+    if (on) { unlockPatrolSound(); playTones(ARRIVED_TONES); sayAloud('Patrol guidance is on.', { delay: 500 }); }
+    else { try { window.speechSynthesis?.cancel(); } catch {} }
+  }
+
+  // A patrol picked up part-way through has had no Start Patrol tap — switch sound on at the first touch
+  useEffect(() => {
+    const unlock = () => unlockPatrolSound();
+    document.addEventListener('pointerdown', unlock, { once: true });
+    return () => { document.removeEventListener('pointerdown', unlock); try { window.speechSynthesis?.cancel(); } catch {} };
+  }, []);
 
   // Load Leaflet + GPS
   useEffect(() => {
+    if (!document.getElementById('patrol-map-css')) {
+      const st = document.createElement('style');
+      st.id = 'patrol-map-css';
+      st.textContent = '@keyframes patrolPulse{0%{box-shadow:0 0 0 0 rgba(251,191,36,0.75)}100%{box-shadow:0 0 0 20px rgba(251,191,36,0)}}';
+      document.head.appendChild(st);
+    }
     if (!document.getElementById('leaflet-css')) {
       const link = document.createElement('link');
       link.id = 'leaflet-css'; link.rel = 'stylesheet';
@@ -189,10 +274,52 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
     if (!mapRef.current || mapInstanceRef.current) return;
     const L = window.L;
     const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false });
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19 }).addTo(map);
     map.setView([52.48, -1.89], 16);
     L.control.zoom({ position: 'topright' }).addTo(map);
+    // Once the officer moves the map by hand, stop moving it for them until they tap Find me
+    map.on('dragstart', () => { followRef.current = false; setFollowing(false); });
     mapInstanceRef.current = map;
+    setMapReady(n => n + 1);
+  }
+
+  // The map is taken off the screen while the Route Planner is open — put it back afterwards
+  useEffect(() => {
+    if (plannerMode || !window.L || !mapRef.current) return;
+    const old = mapInstanceRef.current;
+    if (old && old.getContainer() === mapRef.current) return;
+    if (old) old.remove();
+    mapInstanceRef.current = null; markerRef.current = null; accuracyRef.current = null;
+    routeLayerRef.current = null; guideLineRef.current = null; framedForRef.current = null;
+    initMap();
+  }, [plannerMode]);
+
+  // Show the officer and the next checkpoint together, as close in as will fit both
+  function frameMap() {
+    const map = mapInstanceRef.current;
+    if (!map || !window.L) return;
+    const cps = route?.checkpoints ? [...route.checkpoints].sort((a,b) => a.order_index - b.order_index) : [];
+    const next = patrolStarted ? cps.find(cp => !completedCps.includes(cp.id)) : null;
+    const pts = [];
+    if (currentPos) pts.push([currentPos.lat, currentPos.lng]);
+    if (next?.lat && next?.lng) pts.push([next.lat, next.lng]);
+    // extra room at the bottom so the checkpoint is not hidden behind the distance bar
+    if (pts.length === 2) map.fitBounds(pts, { paddingTopLeft: [50,50], paddingBottomRight: [50,105], maxZoom: 20 });
+    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 19));
+    else {
+      const all = cps.filter(cp => cp.lat && cp.lng).map(cp => [cp.lat, cp.lng]);
+      if (all.length) map.fitBounds(all, { padding: [30,30] });
+    }
+  }
+
+  function findMe() {
+    followRef.current = true; setFollowing(true);
+    frameMap();
+  }
+
+  function toggleMapSize() {
+    setMapBig(b => !b);
+    setTimeout(() => { mapInstanceRef.current?.invalidateSize(); if (followRef.current) frameMap(); }, 60);
   }
 
   function switchMapType(type) {
@@ -201,9 +328,9 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
     if (!map || !window.L) return;
     map.eachLayer(l => { if (l._url) map.removeLayer(l); });
     if (type === 'satellite') {
-      window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
+      window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19 }).addTo(map);
     } else {
-      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19 }).addTo(map);
     }
   }
 
@@ -253,14 +380,19 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
     if (!currentPos || !mapInstanceRef.current || !window.L) return;
     const L = window.L;
     const map = mapInstanceRef.current;
+    const here = [currentPos.lat, currentPos.lng];
     if (!markerRef.current) {
-      const icon = L.divIcon({ html: '<div style="width:14px;height:14px;background:#3b82f6;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 4px rgba(59,130,246,0.3)"></div>', iconSize:[14,14], iconAnchor:[7,7] });
-      markerRef.current = L.marker([currentPos.lat, currentPos.lng], { icon }).addTo(map);
-      map.setView([currentPos.lat, currentPos.lng], 18);
+      const icon = L.divIcon({ className:'', html: '<div style="width:22px;height:22px;background:#2563eb;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #2563eb,0 2px 6px rgba(0,0,0,0.6)"></div><div style="position:absolute;top:-17px;left:50%;transform:translateX(-50%);background:#2563eb;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;white-space:nowrap;border:1px solid #fff">YOU</div>', iconSize:[22,22], iconAnchor:[11,11] });
+      // The shaded ring is how far out the phone's GPS could be — you are somewhere inside it
+      accuracyRef.current = L.circle(here, { radius: currentPos.accuracy || 0, color:'#3b82f6', weight:1, opacity:0.7, fillColor:'#3b82f6', fillOpacity:0.15, interactive:false }).addTo(map);
+      markerRef.current = L.marker(here, { icon, zIndexOffset: 2000, interactive:false }).addTo(map);
+      map.setView(here, 19);
     } else {
-      markerRef.current.setLatLng([currentPos.lat, currentPos.lng]);
+      markerRef.current.setLatLng(here);
+      accuracyRef.current?.setLatLng(here);
+      accuracyRef.current?.setRadius(currentPos.accuracy || 0);
     }
-  }, [currentPos]);
+  }, [currentPos, mapReady]);
 
   // GPS pings during patrol
   // Save the first fix straight away, then one point every 10 seconds
@@ -326,6 +458,8 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   async function startPatrol() {
     if (!site) return;
     if (!currentPos && !window.confirm('No GPS location yet — your patrol route will NOT be recorded.\n\nCheck Location is switched on for this app in your phone settings.\n\nStart the patrol anyway?')) return;
+    unlockPatrolSound();
+    announcedRef.current = { arrived: null, next: null, finished: false };
     try {
       const res = await api.patrols.startSession(site.id, route?.id);
       setSession(res.data);
@@ -367,20 +501,77 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
     const map = mapInstanceRef.current;
     const sorted = [...route.checkpoints].sort((a,b) => a.order_index - b.order_index);
     const coords = sorted.filter(cp => cp.lat && cp.lng).map(cp => [cp.lat, cp.lng]);
+    if (routeLayerRef.current) { routeLayerRef.current.remove(); routeLayerRef.current = null; }
     if (!coords.length) return;
-    L.polyline(coords, { color: '#a78bfa', weight: 2, dashArray: '6,3', opacity: 0.7 }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    routeLayerRef.current = layer;
+    L.polyline(coords, { color: '#a78bfa', weight: 2, dashArray: '6,3', opacity: 0.6 }).addTo(layer);
+    const nextId = patrolStarted ? sorted.find(cp => !completedCps.includes(cp.id))?.id : null;
     sorted.forEach((cp, i) => {
       if (!cp.lat || !cp.lng) return;
-      const icon = L.divIcon({ html: `<div style="width:22px;height:22px;background:#a78bfa;border:2px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#0b1222">${i+1}</div>`, iconSize:[22,22], iconAnchor:[11,11] });
-      L.marker([cp.lat, cp.lng], { icon }).addTo(map).bindPopup(cp.name || `Checkpoint ${i+1}`);
+      const done = patrolStarted && completedCps.includes(cp.id);
+      const isNext = cp.id === nextId;
+      // Next checkpoint: big and pulsing (red when it is a critical one). Done: small green tick. Still to come: faded.
+      const icon = isNext
+        ? L.divIcon({ className:'', html: `<div style="width:36px;height:36px;background:${cp.is_critical ? '#ef4444' : '#fbbf24'};border:3px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#0b1222;animation:patrolPulse 1.6s infinite">${i+1}</div>`, iconSize:[36,36], iconAnchor:[18,18] })
+        : done
+          ? L.divIcon({ className:'', html: '<div style="width:18px;height:18px;background:#16a34a;border:2px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff">✓</div>', iconSize:[18,18], iconAnchor:[9,9] })
+          : L.divIcon({ className:'', html: `<div style="width:22px;height:22px;background:#a78bfa;border:2px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#0b1222;opacity:${nextId ? 0.55 : 1}${cp.is_critical ? ';box-shadow:0 0 0 3px #ef4444' : ''}">${i+1}</div>`, iconSize:[22,22], iconAnchor:[11,11] });
+      L.marker([cp.lat, cp.lng], { icon, zIndexOffset: isNext ? 1000 : done ? -100 : 0 }).addTo(layer).bindPopup(cp.name || `Checkpoint ${i+1}`);
     });
-    if (!currentPos) map.fitBounds(coords, { padding: [30,30] });
-  }, [route]);
+    if (!currentPos && !nextId) map.fitBounds(coords, { padding: [30,30] });
+  }, [route, completedCps, patrolStarted, mapReady]);
 
   const checkpoints = route?.checkpoints ? [...route.checkpoints].sort((a,b) => a.order_index - b.order_index) : [];
   const nextCp = checkpoints.find(cp => !completedCps.includes(cp.id));
   // On a named route, only allow marking the next checkpoint in sequence
   const isNamedRoute = !!route?.id;
+  const nextCpDist = patrolStarted && nextCp?.lat && nextCp?.lng ? metresBetween(currentPos, nextCp) : null;
+  // Close enough to call it "here": within 12 metres, or within the phone's own GPS error
+  const atNextCp = nextCpDist != null && nextCpDist <= Math.max(12, Math.min(currentPos?.accuracy || 0, 30));
+  const gpsWeak = !!currentPos && currentPos.accuracy > 25;
+  const nextCpCritical = !!nextCp?.is_critical;
+
+  // Tell the officer out loud: where to go next, when they have arrived, and when they have finished
+  useEffect(() => {
+    if (!patrolStarted || !isNamedRoute || !checkpoints.length) return;
+    const said = announcedRef.current;
+    const speak = soundOnRef.current;
+    if (!nextCp) {
+      if (!said.finished) {
+        said.finished = true;
+        if (speak) { playTones(ARRIVED_TONES); sayAloud('All checkpoints complete. End your patrol when you are back at the office.', { delay: 600 }); }
+      }
+      return;
+    }
+    const num = checkpoints.indexOf(nextCp) + 1;
+    if (atNextCp && said.arrived !== nextCp.id) {
+      said.arrived = nextCp.id; said.next = nextCp.id;
+      if (!speak) return;
+      playTones(nextCpCritical ? CRITICAL_TONES : ARRIVED_TONES);
+      try { navigator.vibrate?.(nextCpCritical ? [400, 150, 400, 150, 400] : [250]); } catch {}
+      sayAloud(`${nextCpCritical ? 'Critical checkpoint. ' : ''}You are at checkpoint ${num}, ${nextCp.name}. ${nextCp.what_to_look_for || ''}`, { delay: nextCpCritical ? 1700 : 650 });
+    } else if (!atNextCp && said.next !== nextCp.id) {
+      said.next = nextCp.id;
+      if (!speak) return;
+      sayAloud(`Next, checkpoint ${num}, ${nextCp.name}${nextCpCritical ? ', a critical checkpoint' : ''}${nextCpDist != null ? `, ${nextCpDist} metres` : ''}.`, { delay: 300 });
+    }
+  }, [patrolStarted, isNamedRoute, nextCp?.id, atNextCp, checkpoints.length]);
+
+  // Line from the officer to the next checkpoint, and keep both on screen
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !window.L) return;
+    if (guideLineRef.current) { guideLineRef.current.remove(); guideLineRef.current = null; }
+    const target = patrolStarted && nextCp?.lat && nextCp?.lng ? nextCp : null;
+    if (target && currentPos) {
+      guideLineRef.current = window.L.polyline([[currentPos.lat, currentPos.lng], [target.lat, target.lng]], { color:'#fbbf24', weight:4, opacity:0.95, dashArray:'2,9', lineCap:'round', interactive:false }).addTo(map);
+    }
+    if (!followRef.current) return;
+    const key = `${target?.id || 'none'}|${currentPos ? 'gps' : 'nogps'}`;
+    const offScreen = currentPos && !map.getBounds().pad(-0.12).contains([currentPos.lat, currentPos.lng]);
+    if (framedForRef.current !== key || offScreen) { framedForRef.current = key; frameMap(); }
+  }, [currentPos, nextCp?.id, patrolStarted, mapReady]);
 
   // ── ROUTE PLANNER MODE ──────────────────────────────────────────────
   if (plannerMode) {
@@ -460,7 +651,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
       )}
 
       {/* Map */}
-      <div style={{position:'relative',height:'35vh',flexShrink:0}}>
+      <div style={{position:'relative',height:mapBig?'62vh':'35vh',flexShrink:0}}>
         <div ref={mapRef} style={{width:'100%',height:'100%'}} />
         <div style={{position:'absolute',top:'8px',left:'8px',zIndex:1000,display:'flex',background:'rgba(0,0,0,0.7)',borderRadius:'6px',overflow:'hidden',border:'1px solid rgba(255,255,255,0.1)'}}>
           {['satellite','map'].map(t => (
@@ -470,7 +661,37 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
             </button>
           ))}
         </div>
-        {currentPos && (
+        <div style={{position:'absolute',top:'84px',right:'10px',zIndex:1000,display:'flex',flexDirection:'column',gap:'6px'}}>
+          <button onClick={findMe} aria-label="Find me on the map"
+            style={{padding:'8px 10px',fontSize:'11px',fontWeight:700,color:'#fff',background:following?'rgba(0,0,0,0.7)':'#2563eb',border:'1px solid rgba(255,255,255,0.3)',borderRadius:'6px',cursor:'pointer'}}>
+            ◎ FIND ME
+          </button>
+          <button onClick={toggleSound} aria-label={soundOn ? 'Turn spoken guidance off' : 'Turn spoken guidance on'}
+            style={{padding:'8px 10px',fontSize:'11px',fontWeight:700,color:'#fff',background:soundOn?'rgba(0,0,0,0.7)':'#b91c1c',border:'1px solid rgba(255,255,255,0.3)',borderRadius:'6px',cursor:'pointer'}}>
+            {soundOn ? '🔊 VOICE ON' : '🔇 VOICE OFF'}
+          </button>
+          <button onClick={toggleMapSize} aria-label={mapBig ? 'Make the map smaller' : 'Make the map bigger'}
+            style={{padding:'8px 10px',fontSize:'11px',fontWeight:700,color:'#fff',background:'rgba(0,0,0,0.7)',border:'1px solid rgba(255,255,255,0.3)',borderRadius:'6px',cursor:'pointer'}}>
+            {mapBig ? '▲ SMALLER' : '▼ BIGGER MAP'}
+          </button>
+        </div>
+        {patrolStarted && isNamedRoute && nextCp ? (
+          <div style={{position:'absolute',bottom:0,left:0,right:0,zIndex:1000,background:atNextCp?(nextCpCritical?'rgba(153,27,27,0.96)':'rgba(22,101,52,0.94)'):'rgba(11,18,34,0.9)',borderTop:`2px solid ${atNextCp?(nextCpCritical?'#f87171':'#4ade80'):nextCpCritical?'#ef4444':'#fbbf24'}`,padding:'7px 12px'}}>
+            <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
+              <div style={{width:26,height:26,borderRadius:'50%',background:'#fbbf24',border:'2px solid #fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'12px',fontWeight:800,color:'#0b1222',flexShrink:0}}>{checkpoints.indexOf(nextCp)+1}</div>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:'13px',fontWeight:700,color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{nextCp.name}</div>
+                <div style={{fontSize:'11px',color:atNextCp?'#bbf7d0':'rgba(255,255,255,0.65)'}}>
+                  {nextCpDist == null
+                    ? (currentPos ? 'This checkpoint has no map position — go by the photo' : 'Waiting for GPS…')
+                    : atNextCp ? (nextCpCritical ? '⚠ CRITICAL CHECKPOINT — you are here' : '✓ You are at this checkpoint') : (nextCpCritical ? 'Critical checkpoint — follow the yellow dots' : 'Follow the yellow dots')}
+                  {gpsWeak && ` · GPS weak (±${Math.round(currentPos.accuracy)}m) — go by the photo`}
+                </div>
+              </div>
+              {nextCpDist != null && <div style={{fontSize:'20px',fontWeight:800,color:atNextCp?'#4ade80':'#fbbf24',flexShrink:0}}>{nextCpDist} m</div>}
+            </div>
+          </div>
+        ) : currentPos && (
           <div style={{position:'absolute',bottom:'8px',left:'8px',zIndex:1000,background:'rgba(0,0,0,0.6)',borderRadius:'5px',padding:'3px 7px',fontSize:'10px',color:'rgba(255,255,255,0.6)'}}>
             GPS ±{Math.round(currentPos.accuracy)}m
           </div>
@@ -499,6 +720,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
               <div style={{flex:1}}>
                 <div style={{fontSize:'10px',fontWeight:700,color:'#fbbf24',textTransform:'uppercase',letterSpacing:'0.1em',marginBottom:'4px'}}>Next Checkpoint ({checkpoints.indexOf(nextCp)+1} of {checkpoints.length})</div>
                 <div style={{fontSize:'16px',fontWeight:700,color:'#fff',marginBottom:'4px'}}>{nextCp.name}</div>
+                {nextCpCritical && <div style={{display:'inline-block',background:'#b91c1c',color:'#fff',fontSize:'11px',fontWeight:800,letterSpacing:'0.06em',padding:'3px 9px',borderRadius:'5px',marginBottom:'6px'}}>⚠ CRITICAL CHECKPOINT</div>}
                 {nextCp.instructions && <div style={{fontSize:'12px',color:'rgba(255,255,255,0.55)',lineHeight:1.4,marginBottom:'4px'}}>{nextCp.instructions}</div>}
                 {nextCp.what_to_look_for && (
                   <div style={{background:'rgba(0,0,0,0.3)',borderRadius:'6px',padding:'6px 8px',marginBottom:'6px'}}>
@@ -506,7 +728,12 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
                     <div style={{fontSize:'12px',color:'rgba(255,255,255,0.75)',lineHeight:1.5}}>{nextCp.what_to_look_for}</div>
                   </div>
                 )}
-                {nextCp.image_url && <img src={nextCp.image_url} style={{width:'100%',maxHeight:'140px',objectFit:'cover',borderRadius:'8px',marginBottom:'6px'}} />}
+                {nextCp.image_url && (
+                  <div onClick={() => setZoomPhoto(nextCp.image_url)} style={{position:'relative',marginBottom:'6px',cursor:'pointer'}}>
+                    <img src={nextCp.image_url} alt={`What ${nextCp.name} looks like`} style={{display:'block',width:'100%',maxHeight:'230px',objectFit:'cover',borderRadius:'8px'}} />
+                    <div style={{position:'absolute',right:'6px',bottom:'6px',background:'rgba(0,0,0,0.65)',color:'#fff',fontSize:'10px',fontWeight:700,padding:'3px 7px',borderRadius:'5px'}}>Tap to enlarge</div>
+                  </div>
+                )}
                 <button onClick={() => { markCheckpoint(nextCp); }}
                   style={{width:'100%',padding:'12px',background:'rgba(74,222,128,0.15)',border:'1.5px solid rgba(74,222,128,0.4)',borderRadius:'8px',color:'#4ade80',fontSize:'14px',fontWeight:700,cursor:'pointer'}}>
                   ✓ All Clear — Mark Reached
@@ -599,7 +826,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
                           {isLocked && <div style={{fontSize:'10px',color:'rgba(255,255,255,0.25)',marginTop:'3px'}}>Complete previous checkpoints first</div>}
                         </div>
                         {cp.image_url && (
-                          <img src={cp.image_url} style={{width:48,height:48,borderRadius:'6px',objectFit:'cover',flexShrink:0,border:'1px solid rgba(255,255,255,0.1)',opacity:isLocked?0.4:1}} />
+                          <img src={cp.image_url} onClick={() => setZoomPhoto(cp.image_url)} style={{width:48,height:48,borderRadius:'6px',objectFit:'cover',flexShrink:0,border:'1px solid rgba(255,255,255,0.1)',opacity:isLocked?0.4:1,cursor:'pointer'}} />
                         )}
                       </div>
                       {/* Action buttons — only for the current checkpoint */}
@@ -645,6 +872,14 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
         </div>
       )}
 
+      {/* Checkpoint photo, full screen */}
+      {zoomPhoto && (
+        <div onClick={() => setZoomPhoto(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.95)',zIndex:10001,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'10px'}}>
+          <img src={zoomPhoto} alt="Checkpoint photo" style={{maxWidth:'100%',maxHeight:'86vh',objectFit:'contain',borderRadius:'8px'}} />
+          <div style={{color:'rgba(255,255,255,0.6)',fontSize:'13px',marginTop:'12px'}}>Tap anywhere to close</div>
+        </div>
+      )}
+
       {/* Modals */}
       {showEndConfirm && (
         <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.75)',zIndex:9999,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'1rem'}}>
@@ -670,7 +905,7 @@ function RoutePlannerScreen({ site, existingRoute, currentPos, onClose }) {
   const [routeName, setRouteName] = useState(existingRoute?.name || '');
   const [checkpoints, setCheckpoints] = useState(
     existingRoute?.checkpoints
-      ? [...existingRoute.checkpoints].sort((a,b) => a.order_index - b.order_index).map(cp => ({ name: cp.name || '', what_to_look_for: cp.what_to_look_for || '', image_url: cp.image_url || '', lat: cp.lat, lng: cp.lng }))
+      ? [...existingRoute.checkpoints].sort((a,b) => a.order_index - b.order_index).map(cp => ({ name: cp.name || '', what_to_look_for: cp.what_to_look_for || '', image_url: cp.image_url || '', lat: cp.lat, lng: cp.lng, is_critical: !!cp.is_critical }))
       : []
   );
   const [addingCp, setAddingCp] = useState(false);
@@ -750,12 +985,13 @@ function RoutePlannerScreen({ site, existingRoute, currentPos, onClose }) {
                   <div style={{display:'flex',alignItems:'flex-start',gap:'8px'}}>
                     <div style={{width:24,height:24,borderRadius:'50%',background:'#a78bfa',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'11px',fontWeight:700,color:'#0b1222',flexShrink:0}}>{i+1}</div>
                     <div style={{flex:1,minWidth:0}}>
-                      <div style={{fontSize:'13px',fontWeight:600,color:'#fff'}}>{cp.name}</div>
+                      <div style={{fontSize:'13px',fontWeight:600,color:'#fff'}}>{cp.name}{cp.is_critical && <span style={{marginLeft:'6px',background:'#b91c1c',color:'#fff',fontSize:'9px',fontWeight:800,padding:'2px 6px',borderRadius:'4px',verticalAlign:'middle'}}>CRITICAL</span>}</div>
                       {cp.what_to_look_for && <div style={{fontSize:'11px',color:'rgba(255,255,255,0.4)',marginTop:'2px',lineHeight:1.4}}>{cp.what_to_look_for}</div>}
                     </div>
                     {cp.image_url && <img src={cp.image_url} style={{width:40,height:40,borderRadius:'5px',objectFit:'cover',flexShrink:0}} />}
                   </div>
                   <div style={{display:'flex',gap:'6px',marginTop:'8px',justifyContent:'flex-end'}}>
+                    <button onClick={() => setCheckpoints(prev => prev.map((c, j) => j === i ? { ...c, is_critical: !c.is_critical } : c))} style={{marginRight:'auto',background:cp.is_critical?'rgba(239,68,68,0.15)':'none',border:`1px solid ${cp.is_critical?'rgba(239,68,68,0.6)':'rgba(255,255,255,0.15)'}`,borderRadius:'4px',color:cp.is_critical?'#f87171':'rgba(255,255,255,0.5)',cursor:'pointer',padding:'2px 8px',fontSize:'11px',fontWeight:700}}>{cp.is_critical ? '⚠ Critical — tap to undo' : 'Mark as critical'}</button>
                     {i > 0 && <button onClick={() => moveCheckpoint(i, -1)} style={{background:'none',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'4px',color:'rgba(255,255,255,0.4)',cursor:'pointer',padding:'2px 8px',fontSize:'11px'}}>↑</button>}
                     {i < checkpoints.length - 1 && <button onClick={() => moveCheckpoint(i, 1)} style={{background:'none',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'4px',color:'rgba(255,255,255,0.4)',cursor:'pointer',padding:'2px 8px',fontSize:'11px'}}>↓</button>}
                     <button onClick={() => setCheckpoints(prev => prev.filter((_, j) => j !== i))} style={{background:'none',border:'1px solid rgba(220,38,38,0.2)',borderRadius:'4px',color:'rgba(220,38,38,0.6)',cursor:'pointer',padding:'2px 8px',fontSize:'11px'}}>Delete</button>
@@ -789,28 +1025,33 @@ function AddCheckpointModal({ currentPos, onSave, onClose }) {
   const [whatToLookFor, setWhatToLookFor] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [isCritical, setIsCritical] = useState(false);
   const photoInputRef = useRef(null);
   const [openCamera, cameraSheet] = useInAppCamera(photoInputRef, e => handlePhoto(e));
 
   async function handlePhoto(e) {
     const rawFile = e.target.files?.[0];
     if (!rawFile) return;
-    setUploading(true);
+    setUploading(true); setPhotoError('');
     setImageUrl(URL.createObjectURL(rawFile));
     try {
       const file = isImage(rawFile) ? await compressImage(rawFile) : rawFile;
       const res = await api.patrols.uploadCheckpointImage(file);
       setImageUrl(res.url);
-    } catch (err) { console.error('Image upload failed:', err.message); setImageUrl(''); }
+    } catch (err) { console.error('Image upload failed:', err.message); setImageUrl(''); setPhotoError('The photo did not upload — check your signal and take it again.'); }
     finally { setUploading(false); }
   }
 
   function save() {
-    if (!name.trim()) return;
+    // While the photo is still uploading there is only a preview that exists on this phone.
+    // Saving then stored a picture nobody else could open.
+    if (!name.trim() || uploading) return;
     onSave({
       name: name.trim(),
       what_to_look_for: whatToLookFor.trim(),
-      image_url: imageUrl || null,
+      is_critical: isCritical,
+      image_url: imageUrl && !imageUrl.startsWith('blob:') ? imageUrl : null,
       lat: currentPos?.lat || null,
       lng: currentPos?.lng || null,
     });
@@ -825,7 +1066,14 @@ function AddCheckpointModal({ currentPos, onSave, onClose }) {
           <button onClick={onClose} style={{background:'none',border:'none',color:'rgba(255,255,255,0.4)',fontSize:'20px',cursor:'pointer'}}>×</button>
         </div>
         <div style={{padding:'14px 16px'}}>
-          {currentPos && <div style={{fontSize:'10px',color:'rgba(255,255,255,0.3)',marginBottom:'10px'}}>GPS: {currentPos.lat.toFixed(5)}, {currentPos.lng.toFixed(5)}</div>}
+          {currentPos && <div style={{fontSize:'10px',color:'rgba(255,255,255,0.3)',marginBottom:'10px'}}>GPS: {currentPos.lat.toFixed(5)}, {currentPos.lng.toFixed(5)} (±{Math.round(currentPos.accuracy)}m)</div>}
+          {(!currentPos || currentPos.accuracy > 20) && (
+            <div style={{background:'rgba(251,191,36,0.1)',border:'1px solid rgba(251,191,36,0.4)',borderRadius:'8px',padding:'9px 11px',fontSize:'12px',color:'#fbbf24',lineHeight:1.45,marginBottom:'10px'}}>
+              {currentPos
+                ? `GPS is weak here (±${Math.round(currentPos.accuracy)}m), so this checkpoint's pin on the map could be that far out. Wait a few seconds for it to settle, or make sure the photo shows clearly where this is.`
+                : 'No GPS yet — this checkpoint will have no pin on the map. Wait for GPS, or make sure the photo shows clearly where this is.'}
+            </div>
+          )}
 
           <div style={{marginBottom:'10px'}}>
             <div style={{fontSize:'10px',fontWeight:700,color:'rgba(255,255,255,0.3)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'5px'}}>Name *</div>
@@ -839,6 +1087,14 @@ function AddCheckpointModal({ currentPos, onSave, onClose }) {
               placeholder='e.g. "Check gate is padlocked, no signs of forced entry, no vehicles parked against fence"'
               style={{width:'100%',background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',padding:'9px 11px',fontSize:'13px',color:'#fff',resize:'none',boxSizing:'border-box',fontFamily:'inherit'}} />
           </div>
+
+          <label style={{display:'flex',alignItems:'flex-start',gap:'10px',padding:'10px 11px',background:isCritical?'rgba(239,68,68,0.1)':'rgba(255,255,255,0.03)',border:`1px solid ${isCritical?'rgba(239,68,68,0.5)':'rgba(255,255,255,0.1)'}`,borderRadius:'8px',marginBottom:'10px',cursor:'pointer'}}>
+            <input type="checkbox" checked={isCritical} onChange={e => setIsCritical(e.target.checked)} style={{width:'18px',height:'18px',marginTop:'1px',accentColor:'#ef4444',flexShrink:0}} />
+            <div>
+              <div style={{fontSize:'13px',fontWeight:700,color:isCritical?'#f87171':'#fff'}}>Critical checkpoint</div>
+              <div style={{fontSize:'11px',color:'rgba(255,255,255,0.45)',lineHeight:1.4,marginTop:'2px'}}>The officer's phone sounds a louder alarm, vibrates and says "critical checkpoint" when they arrive. Use for the most vulnerable points.</div>
+            </div>
+          </label>
 
           <div style={{marginBottom:'14px'}}>
             <div style={{fontSize:'10px',fontWeight:700,color:'rgba(255,255,255,0.3)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'5px'}}>Photo (optional)</div>
@@ -858,11 +1114,12 @@ function AddCheckpointModal({ currentPos, onSave, onClose }) {
               )}
               {uploading && <span style={{fontSize:'11px',color:'rgba(255,255,255,0.4)'}}>Uploading...</span>}
             </div>
+            {photoError && <div style={{fontSize:'12px',color:'#f87171',marginTop:'6px'}}>{photoError}</div>}
           </div>
 
-          <button onClick={save} disabled={!name.trim()}
-            style={{width:'100%',padding:'14px',background:'#a78bfa',border:'none',borderRadius:'10px',color:'#0b1222',fontSize:'14px',fontWeight:700,cursor:'pointer',opacity:!name.trim()?0.5:1}}>
-            Save Checkpoint
+          <button onClick={save} disabled={!name.trim() || uploading}
+            style={{width:'100%',padding:'14px',background:'#a78bfa',border:'none',borderRadius:'10px',color:'#0b1222',fontSize:'14px',fontWeight:700,cursor:'pointer',opacity:(!name.trim() || uploading)?0.5:1}}>
+            {uploading ? 'Uploading photo — please wait…' : 'Save Checkpoint'}
           </button>
         </div>
       </div>
