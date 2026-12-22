@@ -153,15 +153,18 @@ async function emailOffice({ officer, site, question, answer, history = [] }) {
   const when = new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   await sendEmail({
     to: OFFICE_EMAIL,
+    // The officer is copied in, so they have a record and the office can reply to them directly
+    cc: officer.email && officer.email.toLowerCase() !== OFFICE_EMAIL.toLowerCase() ? officer.email : undefined,
     subject: `Ask Control: ${who} at ${site.name} needs an answer`,
-    html: `<p>An officer asked the control room a question it could not answer from the written instructions.</p>
+    html: `<p>An officer asked the control room something it could not answer from the written instructions, so it has been passed to the office. The officer is copied in on this email.</p>
 <p><strong>Officer:</strong> ${esc(who)}${officer.phone ? ` (${esc(officer.phone)})` : ''}<br>
+<strong>Officer's email:</strong> ${officer.email ? esc(officer.email) : 'not on file'}<br>
 <strong>Site:</strong> ${esc(site.name)}<br>
 <strong>When:</strong> ${esc(when)}</p>
 ${history.length ? `<p><strong>The conversation so far:</strong></p>${history.map(h => `<p>Officer: ${esc(h.question)}<br>Control: ${esc(h.answer)}</p>`).join('')}` : ''}
 <p><strong>${history.length ? 'Latest message' : 'Question'}:</strong> ${esc(question)}</p>
 <p><strong>What the officer was told:</strong> ${esc(answer)}</p>
-<p>Not urgent. Adding the answer to the Control Room Q&amp;A in DOB Live means it can be answered automatically next time.</p>`,
+<p>This is not marked urgent. The office will come back to the officer. Please do not reply to this address, as it is not monitored.</p>`,
   });
 }
 
