@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { handoverRules, handoverChecklist } from '../lib/constants';
 
 function HandoverScreen({ user, site, shift, onShiftEnded }) {
   const navigate = useNavigate();
@@ -19,9 +20,21 @@ function HandoverScreen({ user, site, shift, onShiftEnded }) {
   });
   const f = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
+  // Standing handover rules and checklist for this site, from its Assignment Instructions
+  const [rules, setRules] = useState('');
+  const [checklist, setChecklist] = useState([]);
+  const [confirmed, setConfirmed] = useState({});
+
+  useEffect(() => {
+    if (!site?.id) return;
+    api.siteAI.published(site.id)
+      .then(res => { setRules(handoverRules(res.data)); setChecklist(handoverChecklist(res.data)); })
+      .catch(() => {});
+  }, [site?.id]);
+
   useEffect(() => {
     Promise.all([
-      api.users.list(),
+      api.users.list().catch(() => ({ data: [] })),
       site?.id ? api.logs.list({ site_id: site.id, shift_id: shift?.id, limit: 100 }) : Promise.resolve({ data: [] }),
     ]).then(([ur, lr]) => {
       setOfficers((ur.data || []).filter(u => u.id !== user.id && u.role === 'OFFICER'));
@@ -32,6 +45,7 @@ function HandoverScreen({ user, site, shift, onShiftEnded }) {
   const incidents = recentLogs.filter(l => ['INCIDENT','ALARM','FIRE_ALARM','EMERGENCY'].includes(l.log_type));
 
   async function submit() {
+    if (checklist.some((_, i) => !confirmed[i])) { setError('Confirm every item on the handover checklist'); return; }
     if (!form.content.trim()) { setError('Please add key handover points'); return; }
     setSaving(true); setError(null);
     try {
@@ -47,6 +61,7 @@ function HandoverScreen({ user, site, shift, onShiftEnded }) {
         equipment_checklist: [
           { item: 'Keys', handed: form.keys_handed_over },
           { item: 'Radio', handed: form.radio_handed_over },
+          ...checklist.map((item, i) => ({ item, handed: !!confirmed[i] })),
         ],
       });
 
@@ -92,6 +107,32 @@ function HandoverScreen({ user, site, shift, onShiftEnded }) {
               {l.title} — {new Date(l.occurred_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Standing handover rules for this site */}
+      {rules && (
+        <div style={{padding:'0.75rem',background:'rgba(59,130,246,0.08)',border:'1px solid rgba(59,130,246,0.25)',borderRadius:'8px',marginBottom:'1rem',fontSize:'0.8125rem'}}>
+          <div style={{fontWeight:600,color:'#60a5fa',marginBottom:'0.25rem'}}>Handover rules for this site</div>
+          <div style={{color:'rgba(255,255,255,0.7)',lineHeight:1.5,whiteSpace:'pre-wrap'}}>{rules}</div>
+        </div>
+      )}
+
+      {/* Site handover checklist — every item must be confirmed */}
+      {checklist.length > 0 && (
+        <div style={{marginBottom:'1rem'}}>
+          <div style={{fontSize:'0.6875rem',fontWeight:700,color:'rgba(255,255,255,0.4)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'0.5rem'}}>Handover Checklist</div>
+          <div style={{display:'flex',flexDirection:'column',gap:'0.5rem'}}>
+            {checklist.map((item, i) => (
+              <button key={i} onClick={() => setConfirmed(p => ({ ...p, [i]: !p[i] }))}
+                style={{display:'flex',alignItems:'center',gap:'0.625rem',padding:'0.75rem',textAlign:'left',width:'100%',
+                  background: confirmed[i] ? 'rgba(74,222,128,0.08)' : 'rgba(255,255,255,0.04)',
+                  border: `1.5px solid ${confirmed[i] ? 'rgba(74,222,128,0.3)' : 'rgba(255,255,255,0.08)'}`,borderRadius:'8px',
+                  color: confirmed[i] ? '#4ade80' : '#fff',fontSize:'0.8125rem',fontWeight:600,cursor:'pointer'}}>
+                <span style={{width:'1.25rem',textAlign:'center'}}>{confirmed[i] ? '✓' : '○'}</span>{item}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

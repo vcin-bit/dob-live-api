@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation, useParams, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import { api, ApiError, setOfficerView } from '../lib/api';
-import { LOG_TYPES, LOG_TYPE_CONFIG, formatDateTime, getRelativeTime } from '../lib/constants';
+import { LOG_TYPES, LOG_TYPE_CONFIG, formatDateTime, getRelativeTime, handoverRules } from '../lib/constants';
 import { LogEntryScreen, LogHistoryScreen } from './OfficerLog';
 import { TasksScreen } from './OfficerTasks';
 import { OfficerInstructionsScreen, OfficerPoliciesScreen, OfficerNavigation } from './OfficerInfo';
@@ -34,6 +34,7 @@ async function findResumableShift(userId, siteId) {
 
 function OfficerApp({ user }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { signOut } = useAuth();
   const [activeShift, setActiveShift] = useState(null);
   const [lastPatrolTime, setLastPatrolTime] = useState(null);
@@ -53,6 +54,8 @@ function OfficerApp({ user }) {
   // Published Assignment Instructions this officer has not yet signed at the current revision
   const [signOnAI, setSignOnAI] = useState(null);
   const [aiSigning, setAiSigning] = useState(false);
+  // The site's standing handover rules, shown to the incoming officer at the handover step
+  const [siteHandoverRules, setSiteHandoverRules] = useState('');
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -80,6 +83,7 @@ function OfficerApp({ user }) {
       try {
         const aiRes = await api.siteAI.published(selectedSite.id);
         setSignOnAI(aiRes.data && !aiRes.data.declared ? aiRes.data : null);
+        setSiteHandoverRules(handoverRules(aiRes.data));
       } catch {}
 
       setHandover({
@@ -281,6 +285,13 @@ function OfficerApp({ user }) {
               <div style={{textAlign:'left',width:'100%'}}>
                 <div style={{fontSize:'0.75rem',fontWeight:700,color:'#3b82f6',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'0.75rem'}}>Shift Handover</div>
 
+                {siteHandoverRules && (
+                  <div style={{padding:'0.75rem',background:'rgba(59,130,246,0.08)',border:'1px solid rgba(59,130,246,0.25)',borderRadius:'8px',marginBottom:'0.625rem',fontSize:'0.8125rem'}}>
+                    <div style={{fontWeight:600,color:'#60a5fa',marginBottom:'0.25rem'}}>Handover rules for this site</div>
+                    <div style={{color:'rgba(255,255,255,0.7)',lineHeight:1.5,whiteSpace:'pre-wrap'}}>{siteHandoverRules}</div>
+                  </div>
+                )}
+
                 {handover.brief ? (
                   <>
                     {/* Who handed over */}
@@ -306,6 +317,16 @@ function OfficerApp({ user }) {
                         {handover.brief.radio_handed_over ? '✓' : '✗'} Radio
                       </div>
                     </div>
+
+                    {/* Site handover checklist confirmed by the outgoing officer */}
+                    {(handover.brief.equipment_checklist || []).filter(c => !['Keys','Radio'].includes(c.item)).length > 0 && (
+                      <div style={{padding:'0.75rem',background:'rgba(255,255,255,0.04)',border:'1px solid rgba(255,255,255,0.08)',borderRadius:'8px',marginBottom:'0.625rem',fontSize:'0.8125rem'}}>
+                        <div style={{fontWeight:600,color:'#fff',marginBottom:'0.25rem'}}>Confirmed by outgoing officer</div>
+                        {(handover.brief.equipment_checklist || []).filter(c => !['Keys','Radio'].includes(c.item)).map((c, i) => (
+                          <div key={i} style={{color: c.handed ? '#4ade80' : '#ef4444',marginTop:'0.25rem'}}>{c.handed ? '✓' : '✗'} {c.item}</div>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Outstanding issues */}
                     {handover.brief.outstanding_issues && (
@@ -481,7 +502,7 @@ function OfficerApp({ user }) {
         <Route path="/instructions" element={<OfficerInstructionsScreen user={user} site={selectedSite} />} />
         <Route path="/patrol"   element={<PatrolScreen user={user} site={selectedSite} shift={activeShift} onPatrolEnded={() => setLastPatrolTime(new Date().toISOString())} />} />
         <Route path="/patrol-history" element={<PatrolHistoryOfficerScreen user={user} site={selectedSite} />} />
-        <Route path="/handover" element={<HandoverScreen user={user} site={selectedSite} shift={activeShift} onShiftEnded={() => { setActiveShift(null); }} />} />
+        <Route path="/handover" element={<HandoverScreen user={user} site={selectedSite} shift={activeShift} onShiftEnded={() => { setActiveShift(null); signOut(); }} />} />
         <Route path="/visitors" element={<OfficerVisitorsScreen site={selectedSite} />} />
         <Route path="/contacts" element={<OfficerTenantsScreen site={selectedSite} />} />
           <Route path="/profile" element={<OfficerProfile user={user} />} />
@@ -491,17 +512,8 @@ function OfficerApp({ user }) {
       </Routes>
       </div>
       <OfficerNavigation onSignOut={async () => {
-        if (activeShift) {
-          if (!confirm('Are you sure you want to end your shift and sign out?')) return;
-          try {
-            // Check if shift was already expired by cron
-            const check = await api.shifts.list({ officer_id: user.id, status: 'ACTIVE' });
-            if (check.data && check.data.length > 0) {
-              await api.shifts.checkout(check.data[0].id);
-            }
-          } catch (err) { console.error('Checkout failed:', err); }
-          setActiveShift(null);
-        }
+        // Going off duty goes through the End of Shift Handover form, which ends the shift on submit
+        if (activeShift) { navigate('/handover'); return; }
         signOut();
       }} />
 

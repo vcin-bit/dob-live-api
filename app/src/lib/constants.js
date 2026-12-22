@@ -271,3 +271,19 @@ export function getRelativeTime(isoString) {
   
   return formatDateTime(isoString, { time: false });
 }
+
+// Standing handover rules for a site come from its published Assignment Instructions:
+// the section titled "Handover" is shown at every handover, and each line of the section
+// titled "Handover Checklist" becomes an item the outgoing officer must confirm.
+function aiSection(ai, title) {
+  return (ai?.sections || []).find(sec => (sec.title || '').trim().toLowerCase() === title) || null;
+}
+export function handoverRules(ai) {
+  return (aiSection(ai, 'handover')?.content || '').trim();
+}
+export function handoverChecklist(ai) {
+  return (aiSection(ai, 'handover checklist')?.content || '')
+    .split('\n')
+    .map(line => line.replace(/^[\s\-•*\d.)]+/, '').trim())
+    .filter(Boolean);
+}
