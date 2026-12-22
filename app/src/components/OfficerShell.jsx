@@ -866,6 +866,9 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
         </div>
       )}
 
+      {/* Assignment Instructions */}
+      <AssignmentInstructionsTile site={site} />
+
       {/* On Site Now */}
       <Link to="/visitors" style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0.875rem',background: onSiteVisitors.length > 0 ? 'rgba(245,158,11,0.08)' : 'rgba(255,255,255,0.04)',border:`1px solid ${onSiteVisitors.length > 0 ? 'rgba(245,158,11,0.25)' : 'rgba(255,255,255,0.08)'}`,borderRadius:'10px',textDecoration:'none',marginBottom:'0.625rem'}}>
         <div style={{display:'flex',alignItems:'center',gap:'0.5rem'}}>
@@ -1041,6 +1044,42 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
 }
 
 // Quick Action Button Component
+// Home screen link to the site's published Assignment Instructions.
+// Amber until the officer has signed the current revision.
+function AssignmentInstructionsTile({ site }) {
+  const [ai, setAI] = useState(null);
+
+  useEffect(() => {
+    setAI(null);
+    if (!site?.id) return;
+    let cancelled = false;
+    api.siteAI.published(site.id)
+      .then(res => { if (!cancelled) setAI(res.data || null); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [site?.id]);
+
+  if (!ai) return null;
+  const due = !ai.declared;
+
+  return (
+    <Link to="/instructions" style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0.875rem',background: due ? 'rgba(245,158,11,0.08)' : 'rgba(255,255,255,0.04)',border:`1px solid ${due ? 'rgba(245,158,11,0.25)' : 'rgba(255,255,255,0.08)'}`,borderRadius:'10px',textDecoration:'none',marginBottom:'0.625rem'}}>
+      <div style={{display:'flex',alignItems:'center',gap:'0.5rem'}}>
+        <span style={{fontSize:'1.25rem'}}>📋</span>
+        <div>
+          <div style={{fontSize:'0.875rem',fontWeight:600,color: due ? '#f59e0b' : 'rgba(255,255,255,0.5)'}}>Assignment Instructions</div>
+          <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.35)'}}>
+            {due ? `Revision ${ai.revision} — read and sign` : `Revision ${ai.revision} — signed`}
+          </div>
+        </div>
+      </div>
+      {due
+        ? <span style={{background:'#f59e0b',color:'#fff',fontSize:'0.75rem',fontWeight:700,padding:'0.125rem 0.5rem',borderRadius:'8px'}}>Read</span>
+        : <span style={{color:'rgba(255,255,255,0.2)',fontSize:'1rem'}}>›</span>}
+    </Link>
+  );
+}
+
 function QuickActionButton({ to, icon, title, subtitle }) {
   return (
     <Link to={to} style={{display:'flex',alignItems:'center',gap:'0.75rem',padding:'0.875rem',background:'#1a2235',border:'1px solid rgba(255,255,255,0.08)',borderRadius:'8px',textDecoration:'none',color:'#fff',transition:'border-color 0.15s'}}
