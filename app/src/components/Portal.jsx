@@ -304,7 +304,7 @@ function PortalDashboard({ session, onLogout }) {
             {PORTAL_NAV.map((group, gi) => (
               <div key={gi} style={{display:'flex',flexDirection:'column',gap:'2px'}}>
                 {group.label && <div className="rsp-navlabel">{group.label}</div>}
-                {group.items.map(([val, label]) => (
+                {group.items.filter(([val]) => val !== 'ai' || site?.show_ai).map(([val, label]) => (
                   <button key={val} type="button" className={`rsp-navbtn${tab === val ? ' active' : ''}`} aria-current={tab === val ? 'page' : undefined} onClick={() => go(val)}>
                     <span>{label}</span>
                     {val === 'tasks' && openAlerts.length > 0 && <span style={{background:tab === val ? '#fff' : RSP.red,color:tab === val ? RSP.red : '#fff',borderRadius:'999px',fontSize:'11px',padding:'1px 7px',fontWeight:700}}>{openAlerts.length}</span>}

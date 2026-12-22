@@ -44,7 +44,7 @@ router.post('/auth', pinLimiter, async (req, res, next) => {
 
     const { data: site, error } = await supabase
       .from('sites')
-      .select('id, name, client_name, client_portal_enabled, client_portal_pin, company_id')
+      .select('id, name, client_name, client_portal_enabled, client_portal_pin, company_id, ai_in_client_portal')
       .eq('id', site_id)
       .single();
 
@@ -60,7 +60,7 @@ router.post('/auth', pinLimiter, async (req, res, next) => {
     );
 
     const company = await portalCompany(site.company_id);
-    res.json({ token, site: { id: site.id, name: site.name, client_name: site.client_name }, company });
+    res.json({ token, site: { id: site.id, name: site.name, client_name: site.client_name, show_ai: !!site.ai_in_client_portal }, company });
   } catch (err) { next(err); }
 });
 
@@ -394,6 +394,9 @@ router.get('/risk-assessments', portalAuth, async (req, res, next) => {
 router.get('/assignment-instructions', portalAuth, async (req, res, next) => {
   try {
     const { site_id, company_id } = req.portalSession;
+    // Assignment Instructions are for security staff: a client sees them only where the site allows it
+    const { data: siteRow } = await supabase.from('sites').select('ai_in_client_portal').eq('id', site_id).eq('company_id', company_id).maybeSingle();
+    if (!siteRow?.ai_in_client_portal) return res.json({ data: null });
     const { data: ai } = await supabase
       .from('site_assignment_instructions')
       .select('id, title, sections, linked_policies, revision, status, published_at')
@@ -428,6 +431,9 @@ router.post('/assignment-instructions/approve', portalAuth, async (req, res, nex
     const { site_id, company_id } = req.portalSession;
     const { name, email } = req.body;
     if (!name || !name.trim()) return res.status(400).json({ error: 'Approver name is required' });
+
+    const { data: siteRow } = await supabase.from('sites').select('ai_in_client_portal').eq('id', site_id).eq('company_id', company_id).maybeSingle();
+    if (!siteRow?.ai_in_client_portal) return res.status(404).json({ error: 'No published assignment instructions for this site' });
 
     const { data: ai } = await supabase
       .from('site_assignment_instructions')
