@@ -109,5 +109,8 @@ app.use((err, req, res, next) => {
 // Hourly check that sends the 1 October and 1 December holiday reminders.
 require('./services/leaveReminders').start();
 
+// Five-minute check that texts officers a reminder before a rostered shift.
+require('./services/shiftReminders').start();
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));
