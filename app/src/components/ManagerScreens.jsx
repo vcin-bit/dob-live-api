@@ -2216,7 +2216,7 @@ function TeamManagement({ user }) {
           <div style={{display:'flex',alignItems:'center',gap:'0.75rem',marginBottom:'1rem',flexWrap:'wrap'}}>
             <input className="input" style={{width:'220px'}} placeholder="Search name, email, SIA..." value={search} onChange={e => setSearch(e.target.value)} />
             <div style={{display:'flex',gap:'2px',background:'var(--surface-2)',borderRadius:'6px',padding:'2px'}}>
-              {[['all','All'],['active','Active'],['inactive','Inactive']].map(([k,l]) => (
+              {[['all','All'],['active','Active'],['inactive','Archived']].map(([k,l]) => (
                 <button key={k} onClick={() => setStatusFilter(k)}
                   style={{padding:'0.375rem 0.75rem',borderRadius:'4px',border:'none',cursor:'pointer',fontSize:'0.8125rem',fontWeight:600,
                     background: statusFilter===k ? 'var(--blue)' : 'transparent',
@@ -2263,7 +2263,7 @@ function TeamManagement({ user }) {
                   <td style={{fontSize:'0.75rem',color:'var(--text-2)'}}>
                     {o.bs7858_expiry_date ? <span style={{color:isSiaExpired(o.bs7858_expiry_date)?'var(--danger)':isSiaExpiringSoon(o.bs7858_expiry_date)?'var(--warning)':'var(--text-2)'}}>{new Date(o.bs7858_expiry_date).toLocaleDateString('en-GB')}</span> : '—'}
                   </td>
-                  <td><span className={`badge ${o.active!==false?'badge-success':'badge-neutral'}`}>{o.active!==false?'Active':'Inactive'}</span></td>
+                  <td><span className={`badge ${o.active!==false?'badge-success':'badge-neutral'}`}>{o.active!==false?'Active':'Archived'}</span></td>
                   <td style={{textAlign:'right',display:'flex',gap:'0.375rem',justifyContent:'flex-end',flexWrap:'wrap'}}>
                     <button className="btn btn-ghost btn-sm" onClick={() => setSiteAssignOfficer(o)}>Sites</button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setHrOfficer(o)}>HR</button>
@@ -2281,6 +2281,19 @@ function TeamManagement({ user }) {
                           setResendingId(null);
                         }
                       }}>{resendingId===o.id ? '...' : 'Resend'}</button>
+                    )}
+                    {/* Archive a leaver: they can no longer sign in, but their shifts, pay and records are kept */}
+                    {o.active !== false ? (
+                      <button className="btn btn-ghost btn-sm" onClick={async () => {
+                        if (!window.confirm(`Archive ${o.first_name} ${o.last_name}? They will no longer be able to sign in. Their shifts, pay and records are kept, and you can restore them at any time. Check the roster for any future shifts still assigned to them.`)) return;
+                        try { await api.users.update(o.id, { active: false }); load(); }
+                        catch(e) { alert('Could not archive: ' + e.message); }
+                      }}>Archive</button>
+                    ) : (
+                      <button className="btn btn-ghost btn-sm" onClick={async () => {
+                        try { await api.users.update(o.id, { active: true }); load(); }
+                        catch(e) { alert('Could not restore: ' + e.message); }
+                      }}>Restore</button>
                     )}
                     <button className="btn btn-ghost btn-sm" style={{color:'var(--danger)'}} onClick={async () => {
                       if (!window.confirm(`Delete ${o.first_name} ${o.last_name}? This cannot be undone.`)) return;
@@ -2514,6 +2527,7 @@ function UserFormModal({ user, onClose, onSaved }) {
         sia_expiry_date_2: form.sia_expiry_date_2 || null,
         bs7858_clearance_date: form.bs7858_clearance_date || null, bs7858_expiry_date: form.bs7858_expiry_date || null,
         employee_number: form.employee_number || null,
+        is_route_planner: !!form.is_route_planner,
         permissions: form.role === 'OFFICER' ? [] : form.permissions,
       };
       if (user) { await api.users.update(user.id, payload); onSaved(); }
