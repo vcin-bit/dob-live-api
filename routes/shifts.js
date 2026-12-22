@@ -392,7 +392,7 @@ router.post('/:id/checkin', authenticate, async (req, res, next) => {
     // Fetch shift and enforce check-in time window
     const { data: shift, error: fetchErr } = await supabase
       .from('shifts')
-      .select('id, start_time, end_time, status')
+      .select('id, start_time, end_time, status, checked_in_at')
       .eq('id', req.params.id)
       .eq('officer_id', req.user.id)
       .single();
@@ -412,9 +412,16 @@ router.post('/:id/checkin', authenticate, async (req, res, next) => {
       return res.status(400).json({ error: 'check_in_window', message: 'This shift has ended and can no longer be started.' });
     }
 
+    // An officer who signed off before the rostered finish signs back on to the same shift:
+    // reopen it and keep the original check-in time and position.
+    const resuming = shift.status === 'COMPLETED' && !!shift.checked_in_at;
+
     const { data, error } = await supabase
       .from('shifts')
-      .update({
+      .update(resuming ? {
+        status: 'ACTIVE',
+        checked_out_at: null,
+      } : {
         status: 'ACTIVE',
         checked_in_at: new Date().toISOString(),
         checked_out_at: null,
@@ -431,10 +438,12 @@ router.post('/:id/checkin', authenticate, async (req, res, next) => {
       await supabase.from('occurrence_logs').insert({
         company_id: req.user.company_id, site_id: data.site_id, shift_id: data.id,
         officer_id: req.user.id, log_type: 'GENERAL',
-        title: `${req.user.first_name} ${req.user.last_name} — On Duty`,
-        description: `Officer signed on duty at ${data.site?.name || 'site'}.`,
+        title: `${req.user.first_name} ${req.user.last_name} — ${resuming ? 'Back On Duty' : 'On Duty'}`,
+        description: resuming
+          ? `Officer signed back on duty at ${data.site?.name || 'site'} after signing off before the rostered finish.`
+          : `Officer signed on duty at ${data.site?.name || 'site'}.`,
         occurred_at: new Date().toISOString(),
-        type_data: { shift_event: 'ON_DUTY' },
+        type_data: resuming ? { shift_event: 'ON_DUTY', resumed: true } : { shift_event: 'ON_DUTY' },
       });
     } catch {}
     res.json({ data: stripFinancialFields(data, req.user) });

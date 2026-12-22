@@ -20,6 +20,18 @@ import {
   UsersIcon, EyeIcon, FunnelIcon, ArrowDownTrayIcon
 } from '@heroicons/react/24/outline';
 
+// A shift this officer signed off before its rostered finish. Signing on again reopens it
+// rather than moving on to the next rostered shift, which may be days away.
+async function findResumableShift(userId, siteId) {
+  const now = new Date();
+  const params = { officer_id: userId, status: 'COMPLETED', from: new Date(now.getTime() - 36 * 60 * 60 * 1000).toISOString() };
+  if (siteId) params.site_id = siteId;
+  const res = await api.shifts.list(params);
+  return (res.data || [])
+    .filter(s => s.checked_in_at && s.end_time && new Date(s.start_time) <= now && new Date(s.end_time) > now)
+    .sort((x, y) => new Date(y.start_time) - new Date(x.start_time))[0] || null;
+}
+
 function OfficerApp({ user }) {
   const location = useLocation();
   const { signOut } = useAuth();
@@ -82,8 +94,9 @@ function OfficerApp({ user }) {
 
       // Find the next SCHEDULED roster shift for this officer at this site
       const todayStart = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).toISOString();
-      const scheduled = await api.shifts.list({ officer_id: user.id, status: 'SCHEDULED', site_id: selectedSite.id });
-      const rShift = (scheduled.data || [])
+      const resumable = await findResumableShift(user.id, selectedSite.id).catch(() => null);
+      const scheduled = resumable ? { data: [] } : await api.shifts.list({ officer_id: user.id, status: 'SCHEDULED', site_id: selectedSite.id });
+      const rShift = resumable || (scheduled.data || [])
         .filter(s => new Date(s.start_time) >= new Date(todayStart))
         .sort((a, b) => new Date(a.start_time) - new Date(b.start_time))[0];
 
@@ -96,7 +109,7 @@ function OfficerApp({ user }) {
       const r = await api.shifts.checkin(rShift.id, { lat, lng });
       setActiveShift(r.data);
       setRosterShift(rShift);
-    } catch (err) { alert(err.message); }
+    } catch (err) { alert(err.details?.message || err.message); }
   }
 
   async function endShift() {
@@ -127,11 +140,15 @@ function OfficerApp({ user }) {
         } else {
           // Check for next upcoming scheduled shift — auto-select that site
           try {
+            const resumable = await findResumableShift(user.id).catch(() => null);
             const schedRes = await api.shifts.list({ officer_id: user.id, status: 'SCHEDULED' });
             const upcoming = (schedRes.data || [])
               .filter(s => new Date(s.start_time) >= new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()))
               .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
-            if (upcoming.length > 0 && upcoming[0].site) {
+            if (resumable && resumable.site) {
+              setSelectedSite(resumable.site);
+              setRosterShift(resumable);
+            } else if (upcoming.length > 0 && upcoming[0].site) {
               setSelectedSite(upcoming[0].site);
               setRosterShift(upcoming[0]);
             } else if ((sitesResponse.data || []).length === 1) {
@@ -167,12 +184,16 @@ function OfficerApp({ user }) {
   useEffect(() => {
     if (!selectedSite || activeShift) return;
     const todayStart = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).toISOString();
-    api.shifts.list({ officer_id: user.id, status: 'SCHEDULED', site_id: selectedSite.id })
-      .then(res => {
+    Promise.all([
+      api.shifts.list({ officer_id: user.id, status: 'SCHEDULED', site_id: selectedSite.id }),
+      findResumableShift(user.id, selectedSite.id).catch(() => null),
+    ])
+      .then(([res, resumable]) => {
         const upcoming = (res.data || [])
           .filter(s => new Date(s.start_time) >= new Date(todayStart))
           .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
-        if (upcoming.length > 0) { setRosterShift(upcoming[0]); setNoRosterShift(false); }
+        if (resumable) { setRosterShift(resumable); setNoRosterShift(false); }
+        else if (upcoming.length > 0) { setRosterShift(upcoming[0]); setNoRosterShift(false); }
         else { setRosterShift(null); setNoRosterShift(true); }
       }).catch(() => setNoRosterShift(true));
   }, [selectedSite, activeShift]);
