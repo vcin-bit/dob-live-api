@@ -13,6 +13,7 @@ import PatrolScreen, { PatrolHistoryOfficerScreen } from './PatrolScreen';
 import { HandoverScreen } from './HandoverScreen';
 import OfficerVisitorsScreen from './OfficerVisitors';
 import OfficerTenantsScreen from './OfficerTenants';
+import { AskControlTile, AskControlScreen } from './AskControl';
 import {
   HomeIcon, ClipboardDocumentListIcon, MapPinIcon, ClockIcon,
   UserGroupIcon, Cog6ToothIcon, PlusIcon, ArrowRightOnRectangleIcon,
@@ -505,6 +506,7 @@ function OfficerApp({ user }) {
         <Route path="/handover" element={<HandoverScreen user={user} site={selectedSite} shift={activeShift} onShiftEnded={() => { setActiveShift(null); signOut(); }} />} />
         <Route path="/visitors" element={<OfficerVisitorsScreen site={selectedSite} />} />
         <Route path="/contacts" element={<OfficerTenantsScreen site={selectedSite} />} />
+        <Route path="/control" element={<AskControlScreen user={user} site={selectedSite} />} />
           <Route path="/profile" element={<OfficerProfile user={user} />} />
         <Route path="/my-hours" element={<OfficerHR user={user} />} />
         <Route path="/policies" element={<OfficerPoliciesScreen user={user} />} />
@@ -934,6 +936,9 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
           </div>
         </div>
       )}
+
+      {/* Ask Control */}
+      <AskControlTile site={site} />
 
       {/* Assignment Instructions */}
       <AssignmentInstructionsTile site={site} />

@@ -13,6 +13,7 @@ import { PaySummaryScreen } from './PaySummaryScreen';
 import { HolidayScreen } from './HolidayScreen';
 import { RosterOverview } from './RosterOverview';
 import { VehicleWatchScreen } from './VehicleWatchScreen';
+import { ControlRoomScreen } from './ControlRoomScreen';
 import DocumentControl from './DocumentControl';
 import { ManagerUpdatesPanel } from './CompanyUpdates';
 import { PersonnelFilesScreen } from './PersonnelFiles';
@@ -66,6 +67,7 @@ function ManagerApp({ user }) {
           <Route path="/rates"      element={<RatesScreen user={user} />} />
           <Route path="/alerts"     element={<AlertsScreen user={user} />} />
           <Route path="/vehicle-watch" element={<VehicleWatchScreen />} />
+          <Route path="/control-room" element={<ControlRoomScreen />} />
           <Route path="/policies"   element={<PoliciesScreen user={user} />} />
           <Route path="/document-control" element={<DocumentControl user={user} />} />
 
@@ -190,6 +192,7 @@ function ManagerSidebar({ user, open, onClose }) {
         { to: '/on-duty',   icon: UsersIcon,                  label: 'Officers On Duty' },
         { to: '/alerts',    icon: BellAlertIcon,             label: 'Alerts' },
         { to: '/vehicle-watch', icon: EyeIcon,               label: 'Vehicle Watch' },
+        { to: '/control-room', icon: BellAlertIcon,           label: 'Control Room' },
         { to: '/logs',      icon: ClipboardDocumentListIcon, label: 'Daily Occurrence Books' },
         { to: '/sites',     icon: BuildingOfficeIcon,        label: 'Sites' },
         { to: '/expected-visitors', icon: UserGroupIcon,      label: 'Expected Visitors' },
