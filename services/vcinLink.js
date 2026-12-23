@@ -38,7 +38,7 @@ async function sendToVcin(log, retryAfter = RETRY_AFTER_MS) {
     const vrn = plateToSend(details.registration);
     if (!vrn) return;
 
-    const { data: site, error } = await supabase.from('sites').select('name').eq('id', log.site_id).single();
+    const { data: site, error } = await supabase.from('sites').select('name').eq('id', log.site_id).eq('company_id', log.company_id).single();
     if (error) throw error;
 
     const report = {

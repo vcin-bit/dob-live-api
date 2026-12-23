@@ -5,7 +5,16 @@ const http = require('node:http');
 
 const lib = require.resolve('../lib/supabase');
 require.cache[lib] = { id: lib, filename: lib, loaded: true, exports: {
-  from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { name: 'Example Park' }, error: null }) }) }) }),
+  from: () => {
+    const wanted = {};
+    const query = {
+      select: () => query,
+      eq: (column, value) => { wanted[column] = value; return query; },
+      single: async () => (wanted.id === 's-1' && wanted.company_id === 'co-1'
+        ? { data: { name: 'Example Park' }, error: null } : { data: null, error: { message: 'no rows' } }),
+    };
+    return query;
+  },
 } };
 const { sendToVcin, plateToSend } = require('../services/vcinLink');
 
@@ -48,6 +57,7 @@ test('sends nothing for another company, another kind of entry or no real plate'
   await sendToVcin(log({ company_id: 'co-2' }));
   await sendToVcin(log({ log_type: 'INCIDENT' }));
   await sendToVcin(log({ site_id: null }));
+  await sendToVcin(log({ site_id: 'another-companys-site' }));
   for (const registration of ['NA', 'n/a', 'UNKNOWN', 'NO PLATES', '', null, '12345', 'NOPLATEONVEHICLE1']) await sendToVcin(log({}, { registration }));
   assert.equal(received.length, 0);
   assert.equal(plateToSend('A1'), 'A1');
