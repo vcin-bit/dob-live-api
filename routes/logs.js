@@ -3,6 +3,7 @@ const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { sendSms, sendEmail } = require('../services/notifications');
 const { flagRepeatVehicle } = require('./vehicle-watch');
+const { sendToVcin } = require('../services/vcinLink');
 
 // Guard against double-firing on retries (process-lifetime, resets on deploy)
 const notifiedIds = new Set();
@@ -180,6 +181,9 @@ router.post('/', authenticate, async (req, res, next) => {
 
     // Mentions a vehicle logged before or on the watch list? Flag the entry and email ops (fire-and-forget)
     flagRepeatVehicle(data, req.user);
+
+    // Vehicle report? Send a copy to VCIN when the link is on (fire-and-forget)
+    sendToVcin(data);
 
     res.status(201).json({ data });
   } catch (err) { next(err); }
