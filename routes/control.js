@@ -94,23 +94,26 @@ async function officerTodo(user) {
     supabase.from('controlled_documents').select('id').eq('company_id', user.company_id).eq('audience', 'Officer').eq('status', 'Approved').eq('is_current', true),
     supabase.from('controlled_document_acknowledgements').select('document_id').eq('user_id', user.id),
     supabase.from('shifts').select('site_id').eq('officer_id', user.id).in('status', ['SCHEDULED', 'ACTIVE']).gte('end_time', now.toISOString()).lte('start_time', soon.toISOString()),
+    supabase.from('shifts').select('id').eq('officer_id', user.id).in('status', ['ACTIVE', 'COMPLETED']).limit(1),
   ]);
   // A failed look-up must not be shown to the officer as something they have not done
   const failed = results.find(r => r.error);
   if (failed) throw failed.error;
-  const [{ data: hrRow }, { data: docs }, { data: acks }, { data: shifts }] = results;
+  const [{ data: hrRow }, { data: docs }, { data: acks }, { data: shifts }, { data: worked }] = results;
   const hr = hrRow || {};
-  const item = (key, label, state, how, link, beforeShift = true) => ({ key, label, state, how, link, before_shift: beforeShift });
+  const item = (key, label, state, how, link, note = null) => ({ key, label, state, how, link, note });
   const done = ok => ok ? 'done' : 'todo', received = ok => ok ? 'received' : 'todo';
 
   const acked = new Set((acks || []).map(a => a.document_id));
+  // Only for someone who has not worked a shift yet
+  const note = worked?.length ? null : 'A person must check this before your first shift.';
   const unread = (docs || []).filter(d => !acked.has(d.id)).length;
   const items = [
     item('phone', 'Your mobile number', done(user.phone), 'Tap Profile and add your mobile number, so we can reach you.', '/profile'),
     item('address', 'Your home address', done(hr.address_line_1 && hr.postcode), 'Open the HR section, then the Personal tab.', '/hr'),
     item('next_of_kin', 'Your next of kin', done(hr.nok_name && hr.nok_phone), 'Open the HR section, then the Next of Kin tab.', '/hr'),
-    item('sia', 'Your SIA licence', received(user.sia_licence_number && user.sia_expiry_date && hr.sia_front_path && hr.sia_back_path), 'Add your licence number and end date under Profile. Then add photos of the front and back in the HR section, under Documents.', '/hr'),
-    item('right_to_work', 'Your right to work document', received(hr.right_to_work_status || hr.right_to_work_doc_path), 'Open the HR section, then Documents, then Right to Work. Someone from the office must also check it with you.', '/hr'),
+    item('sia', 'Your SIA licence', received(user.sia_licence_number && user.sia_expiry_date && hr.sia_front_path && hr.sia_back_path), 'Add your licence number and end date under Profile. Then add photos of the front and back in the HR section, under Documents.', '/hr', note),
+    item('right_to_work', 'Your right to work document', received(hr.right_to_work_status || hr.right_to_work_doc_path), 'Open the HR section, then Documents, then Right to Work. Someone from the office must also check it with you.', '/hr', note),
     item('pins', 'Your Safe PIN and Duress PIN', done(user.safe_pin && user.duress_pin), 'Tap Profile, go to Check Call PINs and set two different numbers.', '/profile'),
   ];
   if ((docs || []).length) items.push(item('policies', unread ? `Company policies: ${unread} left to read` : 'Company policies', done(!unread), 'Open each policy, read it, then acknowledge it.', '/policies'));
@@ -126,7 +129,7 @@ async function officerTodo(user) {
       items.push(item('site_instructions', 'Instructions for the sites on your rota', done(all), 'You will be asked to read and sign these when you go on duty at the site.', null));
     }
   }
-  items.push(item('pay', 'Your National Insurance number and bank details', done(hr.ni_number && hr.bank_account_holder && hr.bank_account_number), 'Open the HR section, then the Personal tab. We need these to pay you. Please do not type them in this chat.', '/hr', false));
+  items.push(item('pay', 'Your National Insurance number and bank details', done(hr.ni_number && hr.bank_account_holder && hr.bank_account_number), 'Open the HR section, then the Personal tab. We need these to pay you. Please do not type them in this chat.', '/hr'));
   return items;
 }
 

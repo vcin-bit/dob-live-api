@@ -71,9 +71,11 @@ test('the list says what is there, never what it is, and never that a check is p
   assert.equal(s.sia, 'received'); assert.equal(s.right_to_work, 'received'); assert.equal(s.pay, 'done'); assert.equal(s.pins, 'done');
   assert.doesNotMatch(JSON.stringify(body), /SECRET|4321|8765|cleared|passed|vetted/i);
 });
-test('pay details never count as needed before a shift', async () => {
-  const { body } = await todo();
-  assert.deepEqual(body.data.filter(i => !i.before_shift).map(i => i.key), ['pay']);
+test('only a new starter is told a person must check before the first shift', async () => {
+  const noted = async () => (await todo()).body.data.filter(i => i.note).map(i => i.key);
+  assert.deepEqual(await noted(), ['sia', 'right_to_work']);
+  db.shifts.push({ id: 'x', officer_id: 'o-1', site_id: 's-1', status: 'COMPLETED', start_time: hour(-36), end_time: hour(-24) });
+  assert.deepEqual(await noted(), []);
 });
 test('site instructions must be signed at the current revision', async () => {
   db.shifts.push({ officer_id: 'o-1', site_id: 's-1', status: 'SCHEDULED', start_time: hour(24), end_time: hour(36) });

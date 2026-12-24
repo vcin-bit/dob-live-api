@@ -107,7 +107,12 @@ function SamTodo({ open: startOpen }) {
   }, []);
 
   const left = items.filter(i => i.state === 'todo').length;
-  if (!items.length || !left) return null;
+  if (!items.length) return null;
+  if (!left) return !startOpen ? null : (
+    <div style={{background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'12px',padding:'0.75rem',flexShrink:0,fontSize:'0.8125rem',lineHeight:1.5,color:'rgba(255,255,255,0.75)'}}>
+      That's everything we need from you. The office will tell you when your checks are finished.
+    </div>
+  );
 
   return (
     <div style={{background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'12px',padding:'0.75rem',flexShrink:0}}>
@@ -130,7 +135,7 @@ function SamTodo({ open: startOpen }) {
               {help === i.key && (
                 <div style={{padding:'0 0 0.75rem 1.875rem',fontSize:'0.8125rem',lineHeight:1.5,color:'rgba(255,255,255,0.75)'}}>
                   {i.state === 'received' ? 'We have received this. Someone at the office still has to check it.' : i.how}
-                  {!i.before_shift && i.state === 'todo' && ' This does not stop you working a shift.'}
+                  {i.note && <div style={{marginTop:'0.25rem',color:'#fbbf24'}}>{i.note}</div>}
                   {i.link && i.state === 'todo' && (
                     <div style={{marginTop:'0.5rem'}}>
                       {i.link === '/hr'
