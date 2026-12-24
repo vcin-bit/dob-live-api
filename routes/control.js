@@ -14,6 +14,7 @@ const MODELS = [process.env.CONTROL_MODEL, 'claude-sonnet-5-6', 'claude-opus-4-5
 const URGENT_PHONE = process.env.CONTROL_URGENT_PHONE || process.env.ESCALATION_PHONE_1 || '+447587865219';
 const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
 const HOURLY_LIMIT = 30;
+const CALL_GAP_MS = 5 * 60 * 1000; // at most one phone call per officer in this time; the text always goes
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -40,7 +41,8 @@ async function offDutyEnabled(companyId) {
   return !!(data && data.length);
 }
 
-const whereabouts = site => site ? `at ${site.name}` : '(off duty)';
+// claimedSite: the officer's app says they are at this site, but they have no active shift there
+const whereabouts = (site, claimedSite) => site ? `at ${site.name}` : claimedSite ? `(not on an active shift, says they are at ${claimedSite})` : '(off duty)';
 
 // Things this officer still has to do. Worked out from the records, not by the AI.
 async function officerReminders(user, siteId) {
@@ -145,15 +147,16 @@ ${policyTitles.length ? policyTitles.join('; ') : 'None listed.'}`;
   throw lastErr || new Error('AI unavailable');
 }
 
-async function alertUrgent({ officer, site, question }) {
+async function alertUrgent({ officer, site, claimedSite, question, call = true }) {
   const who = `${officer.first_name} ${officer.last_name}`.trim();
   const phone = officer.phone ? ` Officer's number: ${officer.phone}.` : '';
-  await sendSms({ to: URGENT_PHONE, body: `URGENT - Ask Control. ${who} ${whereabouts(site)}: "${question.slice(0, 200)}".${phone}` });
+  await sendSms({ to: URGENT_PHONE, body: `URGENT - Ask Control. ${who} ${whereabouts(site, claimedSite)}: "${question.slice(0, 200)}".${phone}` });
+  if (!call) return;
   const twilio = getTwilio();
   if (!twilio) return;
   try {
     await twilio.calls.create({
-      twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is the Risk Secured control room. Urgent message from officer ${esc(who)} ${esc(whereabouts(site))}. Please check your text messages and call the officer now.</Say><Pause length="1"/><Say voice="Polly.Amy" language="en-GB">Repeat. Urgent message from officer ${esc(who)} ${esc(whereabouts(site))}.</Say></Response>`,
+      twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is the Risk Secured control room. Urgent message from officer ${esc(who)} ${esc(whereabouts(site, claimedSite))}. Please check your text messages and call the officer now.</Say><Pause length="1"/><Say voice="Polly.Amy" language="en-GB">Repeat. Urgent message from officer ${esc(who)} ${esc(whereabouts(site, claimedSite))}.</Say></Response>`,
       from: process.env.TWILIO_PHONE_NUMBER, to: URGENT_PHONE,
     });
   } catch (e) { console.error('[control] urgent call failed:', e.message); }
@@ -208,12 +211,23 @@ router.get('/history', authenticate, async (req, res, next) => {
 router.post('/ask', authenticate, async (req, res, next) => {
   try {
     const question = String(req.body.question || '').trim().slice(0, 1000);
-    const site_id = req.body.site_id || null;
+    let site_id = req.body.site_id || null;
+    let claimedSite = null;
+    // Someone who may be in danger is never turned away: not by the duty check, nor the hourly limit
+    const dangerWord = URGENT_WORDS.test(question);
+    const mayBeUrgent = req.body.urgent === true || dangerWord;
+    let mustRing = false;
     if (!question) return res.status(400).json({ error: 'question required' });
     // Site instructions and contacts are only for an officer who is on duty at that site
     if (site_id && req.user.role === 'OFFICER') {
       const { data: onDuty } = await supabase.from('shifts').select('id').eq('officer_id', req.user.id).eq('site_id', site_id).eq('status', 'ACTIVE').limit(1);
-      if (!onDuty?.length) return res.status(403).json({ error: 'not_on_duty', message: 'You are not on duty at this site. Close this and open Ask Control again.' });
+      if (!onDuty?.length && mayBeUrgent) {
+        // Their shift may have been closed while the app still shows it. Handle it as off duty, and always ring.
+        const { data: named } = await supabase.from('sites').select('name').eq('id', site_id).eq('company_id', req.user.company_id).maybeSingle();
+        claimedSite = named?.name || null;
+        site_id = null;
+        mustRing = true;
+      } else if (!onDuty?.length) return res.status(403).json({ error: 'not_on_duty', message: 'You are not on duty at this site. Close this and open Ask Control again.' });
     }
     const site = site_id ? await siteEnabled(site_id, req.user.company_id) : null;
     if (!site_id && !(await offDutyEnabled(req.user.company_id))) return res.status(403).json({ error: 'not_enabled', message: 'Ask Control is not switched on.' });
@@ -221,7 +235,8 @@ router.post('/ask', authenticate, async (req, res, next) => {
 
     const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const { count } = await supabase.from('control_messages').select('id', { count: 'exact', head: true }).eq('officer_id', req.user.id).gte('created_at', since);
-    if ((count || 0) >= HOURLY_LIMIT) return res.status(429).json({ error: 'too_many', message: 'You have asked a lot of questions in the last hour. Please call your manager.' });
+    const overLimit = (count || 0) >= HOURLY_LIMIT;
+    if (overLimit && !mayBeUrgent) return res.status(429).json({ error: 'too_many', message: 'You have asked a lot of questions in the last hour. Please call your manager.' });
 
     const [{ data: ai }, { data: qaRows }, { data: docs }, { data: shift }, { data: recent }, { data: convo }, { data: rostered }] = await Promise.all([
       !site_id ? { data: null } : supabase.from('site_assignment_instructions').select('sections').eq('site_id', site_id).eq('company_id', req.user.company_id).eq('status', 'published').maybeSingle(),
@@ -240,13 +255,13 @@ router.post('/ask', authenticate, async (req, res, next) => {
 
     // Off duty, a danger word on its own ("the break-in last week") does not ring the duty phone.
     // The Urgent button, or the AI judging that danger is happening now, still does.
-    const dangerWord = URGENT_WORDS.test(question);
-    let flaggedUrgent = req.body.urgent === true || (dangerWord && !!site);
+    let flaggedUrgent = req.body.urgent === true || mustRing || (dangerWord && !!site);
     let result;
     try {
+      if (overLimit) throw new Error('over the hourly limit, so not asked');
       result = await askModel({ site, sections: ai?.sections || [], qa, policyTitles: (docs || []).map(d => d.title), question, firstName: req.user.first_name, history, shifts: rostered || [] });
     } catch (e) {
-      console.error('[control] AI failed:', e.message);
+      console.error('[control] AI not used:', e.message);
       if (dangerWord) flaggedUrgent = true; // nothing has judged it, so do not take the chance
       result = { outcome: 'failed', answer: 'I could not look that up just now. I have passed your question to the office. If it cannot wait, call your manager.', source: null };
     }
@@ -262,12 +277,20 @@ router.post('/ask', authenticate, async (req, res, next) => {
       try { reminders = await officerReminders(req.user, site_id); } catch (e) { console.error('[control] reminders failed:', e.message); }
     }
 
+    let call = true;
+    if (result.outcome === 'urgent') {
+      const { data: rung } = await supabase.from('control_messages').select('id').eq('officer_id', req.user.id).eq('outcome', 'urgent')
+        .gte('created_at', new Date(Date.now() - CALL_GAP_MS).toISOString()).limit(1);
+      call = !rung?.length;
+      if (!call) result.answer = 'If anyone is in danger, call 999 now. The duty manager was called a few minutes ago, and I have just sent them your new message by text.';
+    }
+
     const { data: saved } = await supabase.from('control_messages').insert({
       company_id: req.user.company_id, site_id, shift_id: shift?.id || null, officer_id: req.user.id,
       question, answer: result.answer, source: result.source, outcome: result.outcome, reminders,
     }).select('id, created_at').single();
 
-    if (result.outcome === 'urgent') await alertUrgent({ officer: req.user, site, question });
+    if (result.outcome === 'urgent') await alertUrgent({ officer: req.user, site, claimedSite, question, call });
     else if (result.outcome === 'office' || result.outcome === 'failed') await emailOffice({ officer: req.user, site, question, answer: result.answer, history });
 
     res.json({ data: { id: saved?.id, created_at: saved?.created_at, question, ...result, reminders } });

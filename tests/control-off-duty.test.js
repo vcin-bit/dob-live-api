@@ -122,3 +122,37 @@ test('off duty history leaves out what was asked at a site', async () => {
   const r = await (await fetch(`${base}/history`)).json();
   assert.deepEqual(r.data.map(m => m.id), ['b']);
 });
+test('shift closed while the app still shows it: urgent rings, names the site, gives no site details', async () => {
+  const r = await ask({ site_id: 's-1', question: 'help, he has a knife', urgent: true });
+  assert.equal(r.status, 200); assert.equal(r.body.data.outcome, 'urgent');
+  assert.match(sms[0].body, /says they are at Example Park/);
+  assert.doesNotMatch(JSON.stringify(prompts), /SITESECRET|SITECONTACT|SITEONLYANSWER/);
+  await ask({ site_id: 's-1', question: 'there is an intruder' }); assert.equal(sms.length, 2);
+});
+test('urgent naming a site of another company still rings, without its name', async () => {
+  db.sites.push({ id: 's-2', company_id: 'co-2', name: 'OTHERCOMPANY', ask_control_enabled: true });
+  assert.equal((await ask({ site_id: 's-2', question: 'help', urgent: true })).status, 200);
+  assert.equal(sms.length, 1); assert.doesNotMatch(sms[0].body, /OTHERCOMPANY/);
+});
+test('the hourly limit stops ordinary questions but never an urgent one', async () => {
+  onDuty();
+  for (let i = 0; i < 30; i++) db.control_messages.push({ officer_id: 'o-1', outcome: 'answered', created_at: new Date().toISOString() });
+  assert.equal((await ask({ site_id: 's-1', question: 'Where are the keys?' })).status, 429);
+  assert.equal((await ask({ site_id: 's-1', question: 'please ring me', urgent: true })).status, 200);
+  assert.equal((await ask({ site_id: 's-1', question: 'intruder on site' })).status, 200);
+  assert.equal(sms.length, 2); assert.equal(prompts.length, 0);
+});
+test('urgent: every message is texted, with one phone call per officer in five minutes', async () => {
+  const calls = [];
+  stub('twilio', () => ({ calls: { create: async c => { calls.push(c); } } }));
+  process.env.TWILIO_ACCOUNT_SID = 'made-up'; process.env.TWILIO_AUTH_TOKEN = 'made-up';
+  try {
+    await ask({ question: 'help', urgent: true });
+    const second = await ask({ question: 'help again', urgent: true });
+    assert.equal(sms.length, 2); assert.equal(calls.length, 1);
+    assert.match(second.body.data.answer, /999.*by text/);
+    db.control_messages.forEach(m => { m.created_at = new Date(Date.now() - 6 * 60 * 1000).toISOString(); });
+    await ask({ question: 'help', urgent: true });
+    assert.equal(calls.length, 2);
+  } finally { delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; }
+});
