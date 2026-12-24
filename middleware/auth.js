@@ -1,4 +1,5 @@
-const { verifyToken, clerkClient } = require('@clerk/express');
+const { clerkClient } = require('@clerk/express');
+const { verifiedUserId } = require('../lib/verifiedUser');
 const supabase = require('../lib/supabase');
 
 async function requireClerkSession(req, res, next) {
@@ -7,11 +8,7 @@ async function requireClerkSession(req, res, next) {
     if (!authHeader?.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'Unauthorised' });
     }
-    const token = authHeader.slice(7);
-    const payload = await verifyToken(token, {
-      secretKey: process.env.CLERK_SECRET_KEY,
-    });
-    req.auth = { userId: payload.sub };
+    req.auth = { userId: await verifiedUserId(req) };
     next();
   } catch (err) {
     console.error('Token verify failed:', err.message);
