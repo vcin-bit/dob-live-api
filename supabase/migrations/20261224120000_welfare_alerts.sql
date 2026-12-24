@@ -9,6 +9,7 @@ create table if not exists public.welfare_alerts (
   called      boolean not null,
   second_told boolean,                       -- null when no second person was needed
   second_due  boolean not null default false, -- waiting to see whether David presses a key on his call
+  claimed_at  timestamptz,                   -- when the server began telling the second person
   answered_at timestamptz,                   -- when he pressed it
   text_ids    text[] not null default '{}',  -- Twilio's ids, until the wording has been wiped there
   created_at  timestamptz not null default now()

@@ -254,7 +254,7 @@ async function tellDavidNow({ officer, body, say, calls = lastCall, to = URGENT_
   if (!twilio) return { sid, texted, called: false };
   const speak = words => `<Say voice="Polly.Amy" language="en-GB">${words}</Say>`;
   const ask = words => `<Gather numDigits="1" timeout="6" action="${esc(answerUrl)}" method="POST">${speak(words)}</Gather>`;
-  const press = `Press any key now to say you have got this, or I will ring ${esc(SECOND?.name)}.`;
+  const press = `Press 1 now to say you have got this, or I will ring ${esc(SECOND?.name)}.`;
   try {
     await twilio.calls.create({
       twiml: answerUrl
@@ -287,7 +287,7 @@ const lastWelfareCall = new Map();
 const lastSecondCall = new Map();
 const welfareMessage = (officer, where) => ({
   officer,
-  body: `WELFARE - please contact ${fullName(officer)} now${where ? ` ${where}` : ''}. They may be in danger. What they wrote is private.${theirNumber(officer)} If you can't reach them, call 999.`,
+  body: `WELFARE - please contact ${fullName(officer)} now ${where}. They may be in danger. What they wrote is private.${theirNumber(officer)} If you can't reach them, call 999.`,
   say: 'This is a welfare message. Please check your text messages now.',
 });
 const tellSecond = message => tellDavidNow({
@@ -301,14 +301,14 @@ async function alertWelfare({ officer, site, claimedSite }) {
   // He can only answer a call that went out and can take a key press. If he was rung about this officer in the
   // last few minutes, that alert is already being followed up.
   const waiting = !!SECOND && david.called && !!answerUrl;
+  if (waiting) welfareSecond.passOnLater(id, () => tellSecond(message)); // before the save, which may be slow or fail
   const second = SECOND && !waiting && !david.rungLately ? await tellSecond(message) : null;
-  const saved = await recordWelfare(officer, 'risk', david, second, { id, second_due: waiting });
-  if (waiting) welfareSecond.passOnLater(id, () => tellSecond(message), { saved });
+  if (!await recordWelfare(officer, 'risk', david, second, { id, second_due: waiting })) welfareSecond.notSaved(id);
   return { david, second, waiting };
 }
 
-// Where the officer was is not on the record, so after a restart the message goes without it.
-const startWelfareCheck = () => { if (SECOND) welfareSecond.start(officer => tellSecond(welfareMessage(officer))); };
+// Where the officer was is not on the record, so after a restart the message says it isn't known.
+const startWelfareCheck = () => { if (SECOND) welfareSecond.start(officer => tellSecond(welfareMessage(officer, "(where they are working is not known, please check in DOB Live)"))); };
 
 // POST /api/control/welfare-answer/:id — Twilio reports that David pressed a key. Only Twilio can sign this.
 router.post('/welfare-answer/:id', async (req, res) => {
@@ -323,12 +323,12 @@ router.post('/welfare-answer/:id', async (req, res) => {
 // Who, when and whether the message went. Never why. No page or route reads this table. The text ids let
 // services/welfareCleanup.js wipe the wording at Twilio a day later; it also deletes the row after 6 months.
 async function recordWelfare(officer, kind, david, second, extra = {}) {
-  const { error } = await supabase.from('welfare_alerts').insert({
+  const { error } = await welfareSecond.within(supabase.from('welfare_alerts').insert({
     company_id: officer.company_id, officer_id: officer.id, kind, texted: david.texted, called: david.called,
     second_told: second ? second.texted || second.called : null,
     text_ids: [david.sid, second?.sid].filter(id => typeof id === 'string'),
     ...extra,
-  });
+  }));
   if (error) console.error('[control] welfare record not saved');
   return !error;
 }
@@ -380,10 +380,10 @@ router.get('/status', authenticate, async (req, res, next) => {
 const NOTICE_VERSION = '2026-12-24';
 const noticeLines = () => [
   "I'm an AI, not a person or a counsellor. You don't have to use me to get support.",
-  `If you ask me to, or I think you may be in danger, I tell David${SECOND ? ` (or ${SECOND.name}, if you may be in danger and he doesn't answer)` : ''}. The message has your name, number and where you are working, not what you typed.`,
+  `If you ask me to, or I think you may be in danger, I tell David${SECOND ? ` (or ${SECOND.name}, if you may be in danger and he doesn't answer)` : ''}. The message has your name and number, and where you are working if you may be in danger. It never has what you typed. I can miss things and they may not see it at once, so in an emergency always call 999.`,
   'If you press Urgent, or describe an emergency such as an attack or a fire, your words go to David so he can act.',
   "If I can't answer a question, I email it to David with your words. Questions are saved, so please leave out health details you don't want him to see.",
-  "I try not to save or pass on what you type about how you feel, but I can miss some. An AI company, Anthropic, reads what you type so I can answer. It normally deletes it within 30 days. If its safety checks flag a message, it can keep it for up to 2 years.",
+  "I try not to save or pass on what you type about how you feel, but I can miss some. An AI company, Anthropic, reads what you type so I can answer. It normally deletes messages within 30 days. If its safety checks flag one, it can keep the message for up to 2 years, and its safety score for up to 7 years.",
   'We keep requests for contact and safety alerts for 6 months, then delete them. Twilio sends the texts. We remove the wording from our Twilio account after a day. Twilio can keep restricted copies for longer.',
 ];
 
