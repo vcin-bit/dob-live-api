@@ -4,12 +4,16 @@
 // Runs on a timer inside the API every five minutes. Each step is claimed on the shift row before
 // anything is sent, so two runs at the same moment can never send the same alert twice.
 const supabase = require('../lib/supabase');
+const { sendEmail } = require('./notifications');
 
 const ESCALATION_PHONE = process.env.ESCALATION_PHONE_1 || '+447587865219';
+const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
 const TICK_MS = 5 * 60 * 1000;
 const RETRY_MS = 15 * 1000;          // three tries take about a minute at most
 const QUERY_TIMEOUT_MS = 8 * 1000;
 const REPEAT_WARNING_MS = 30 * 60 * 1000;
+const STEP_GAP_MS = 4 * 60 * 1000;     // least time between steps to the officer; control never waits
+const UNSENT_AFTER_MS = 2 * 60 * 1000; // a claim for control with no log to show for it by now was never sent
 
 function getTwilio() {
   if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) return null;
@@ -34,10 +38,12 @@ async function must(what, query) {
   } finally { clearTimeout(timer); }
 }
 
-// Move a shift from one level to the next. False means another run got there first.
-async function moveLevel(shift, from, to, at) {
+// Move a shift on, but only if the row is still exactly as we read it. False means another run
+// got there first. Uses .eq and .is only: the database layer rejects .or on an update.
+async function claim(shift, to, at) {
+  const same = (q, col) => (shift[col] == null ? q.is(col, null) : q.eq(col, shift[col]));
   let q = supabase.from('shifts').update({ safety_alert_level: to, last_safety_alert_at: at }).eq('id', shift.id);
-  q = from ? q.eq('safety_alert_level', from) : q.or('safety_alert_level.is.null,safety_alert_level.eq.0');
+  q = same(same(q, 'safety_alert_level'), 'last_safety_alert_at');
   const rows = await must('update alert level', q.select('id'));
   return (rows || []).length > 0;
 }
@@ -52,7 +58,8 @@ const call = (twilio, to, words) => twilio.calls.create({
   from: process.env.TWILIO_PHONE_NUMBER, to,
 });
 
-const toldWithoutClaim = new Map(); // shift id -> when control was told although the level could not be saved
+const told = new Map(); // shift id -> when control was last told, so a failed save can't repeat it over and over
+const owed = new Set(); // shift ids where we know control was claimed for but not reached
 
 async function checkShift(shift, now, twilio, results) {
   const officerName = `${shift.officer.first_name} ${shift.officer.last_name}`;
@@ -70,56 +77,76 @@ async function checkShift(shift, now, twilio, results) {
     .eq('log_type', 'WELFARE_CHECK')
     .gte('occurred_at', shiftStart.toISOString())
     .order('occurred_at', { ascending: false })
-    .limit(5));
+    .limit(20));
   const lastCheck = (lastChecks || []).find(l => l.type_data?.check_call === true && !l.type_data?.missed_check);
   const minsSinceLastCheck = (now - (lastCheck ? new Date(lastCheck.occurred_at) : shiftStart)) / 60000;
 
   if (minsSinceLastCheck < 60) {
-    if (level > 0 && lastCheck) await moveLevel(shift, level, 0, null);
+    if (level > 0 && lastCheck) await claim(shift, 0, null);
+    told.delete(shift.id); owed.delete(shift.id);
     return;
   }
 
   const minsOverdue = Math.floor(minsSinceLastCheck - 60);
   results.overdue++;
+  const sinceLastStep = shift.last_safety_alert_at ? now - new Date(shift.last_safety_alert_at) : Infinity;
+  const tooSoon = level > 0 && sinceLastStep < STEP_GAP_MS;
 
   if (minsOverdue >= 5 && level < 1 && twilio && officerPhone) {
-    if (!await moveLevel(shift, level, 1, at)) return;
+    if (!await claim(shift, 1, at)) return;
     await attempt('text to officer', () => sms(twilio, officerPhone, `Risk Secured NCC: ${officerName}, your safety check is overdue. Please open the DOB Live app and complete your safety check now.`));
     results.alerts++;
   } else if (minsOverdue >= 10 && level < 2 && twilio && officerPhone) {
-    if (!await moveLevel(shift, level, 2, at)) return;
+    if (tooSoon || !await claim(shift, 2, at)) return;
     await attempt('call to officer', () => call(twilio, officerPhone, `This is Risk Secured national command centre. ${officerName}, your safety check is ${minsOverdue} minutes overdue. Please open the DOB Live app and complete your safety check immediately.`));
     results.alerts++;
   } else if (minsOverdue >= 15 && level < 3 && twilio && officerPhone) {
-    if (!await moveLevel(shift, level, 3, at)) return;
+    if (tooSoon || !await claim(shift, 3, at)) return;
     await attempt('second call to officer', () => call(twilio, officerPhone, `This is Risk Secured national command centre. Final attempt. ${officerName}, your safety check is now ${minsOverdue} minutes overdue. If you do not respond, your manager will be contacted immediately.`));
     results.alerts++;
-  } else if (minsOverdue >= 20 && level < 4) {
-    if (!twilio) throw new Error('control not told: texts and calls are not set up');
-    // Telling control twice is better than not at all: if the claim itself fails we can't know
-    // whether it was saved, so control is told anyway, once, and the failure is still reported.
-    let claimError = null;
-    try { if (!await moveLevel(shift, level, 4, at)) return; } catch (e) { claimError = e; }
-    if (claimError && now - (toldWithoutClaim.get(shift.id) || 0) < REPEAT_WARNING_MS) throw claimError;
+  } else if (minsOverdue >= 20) {
+    // The missed check log is the receipt that control was told. At level 4 without one, the alert
+    // was claimed but never sent (a restart, or texts being down), so it is sent now.
+    if (level >= 4) {
+      const receipt = (lastChecks || []).some(l => l.type_data?.auto_escalated === true
+        && new Date(l.occurred_at) >= new Date(shift.last_safety_alert_at || 0));
+      if (receipt) { told.delete(shift.id); owed.delete(shift.id); return; }
+      if (!owed.has(shift.id) && sinceLastStep < UNSENT_AFTER_MS) return;
+    }
+    await escalateToControl(shift, { now, at, twilio, officerName, siteName, minsOverdue, results });
+  }
+}
+
+async function escalateToControl(shift, { now, at, twilio, officerName, siteName, minsOverdue, results }) {
+  if (!twilio) throw new Error('control not told: texts and calls are not set up');
+
+  // Telling control twice is better than not at all: if the claim fails we can't know whether it
+  // was saved, so control is told anyway and the failure is still reported.
+  let claimError = null;
+  try { if (!await claim(shift, 4, at)) return; } catch (e) { claimError = e; }
+
+  if (now - (told.get(shift.id) || 0) >= REPEAT_WARNING_MS) {
     const texted = await attempt('text to control', () => sms(twilio, ESCALATION_PHONE, `Risk Secured NCC ALERT: ${officerName} at ${siteName} — safety check ${minsOverdue} mins overdue. 3 contact attempts failed. Immediate welfare check required.`));
     const called = await attempt('call to control', () => call(twilio, ESCALATION_PHONE, `This is Risk Secured emergency national command centre. Officer ${officerName} at ${siteName} has failed to make their scheduled safety check. ${minsOverdue} minutes overdue. Three contact attempts have failed. Immediate welfare check required. Repeating. Officer ${officerName} at ${siteName}. Immediate action required.`));
     if (!texted && !called) {
-      // Nobody was told, so hand the step back and let the next try send it
-      if (!claimError) await moveLevel(shift, 4, level, shift.last_safety_alert_at || null);
+      owed.add(shift.id); // the next try sends it, without waiting
       throw new Error('control not told: text and call both failed');
     }
+    told.set(shift.id, +now);
     results.alerts++;
-    if (claimError) { toldWithoutClaim.set(shift.id, +now); throw claimError; }
-    await must('log missed check', supabase.from('occurrence_logs').insert({
-      company_id: shift.officer.company_id,
-      site_id: shift.site_id, shift_id: shift.id,
-      officer_id: shift.officer.id, log_type: 'WELFARE_CHECK',
-      title: `⚠ Missed Safety Check — ${officerName}`,
-      description: `Officer safety check overdue by ${minsOverdue} minutes. 3 contact attempts failed. Escalated to control.`,
-      occurred_at: at,
-      type_data: { missed_check: true, minutes_overdue: minsOverdue, auto_escalated: true },
-    }));
   }
+  owed.delete(shift.id);
+  if (claimError) throw claimError;
+  await must('log missed check', supabase.from('occurrence_logs').insert({
+    company_id: shift.officer.company_id,
+    site_id: shift.site_id, shift_id: shift.id,
+    officer_id: shift.officer.id, log_type: 'WELFARE_CHECK',
+    title: `⚠ Missed Safety Check — ${officerName}`,
+    description: `Officer safety check overdue by ${minsOverdue} minutes. 3 contact attempts failed. Escalated to control.`,
+    occurred_at: at,
+    type_data: { missed_check: true, minutes_overdue: minsOverdue, auto_escalated: true },
+  }));
+  told.delete(shift.id); // the log is the receipt from here on
 }
 
 // One pass over everyone on duty. Returns counts only. Throws if any part could not be done,
@@ -147,13 +174,16 @@ async function runSafetyChecks(now = new Date()) {
 let running = false;
 let warnedAt = 0;
 
-async function tellControl(body) {
+// By text and by email, so the warning still gets out when it's the texts that are down
+async function warnControl(subject, body) {
   const twilio = getTwilio();
-  if (!twilio) return false;
-  return attempt('warning text to control', () => sms(twilio, ESCALATION_PHONE, body));
+  const texted = !!twilio && await attempt('warning text to control', () => sms(twilio, ESCALATION_PHONE, body));
+  let emailed = false;
+  try { emailed = await sendEmail({ to: OFFICE_EMAIL, subject, html: `<p>${body}</p>` }) === true; } catch (e) { console.error(`[safety-check] warning email failed: ${e.message}`); }
+  return texted || emailed;
 }
 
-// Three tries in about a minute. If all fail, control is texted, and again every 30 minutes until it works.
+// Three tries in about a minute. If all fail, control is texted and emailed, and again every 30 minutes until it works.
 async function tick({ retryMs = RETRY_MS, now = () => Date.now() } = {}) {
   if (running) return;
   running = true;
@@ -161,7 +191,7 @@ async function tick({ retryMs = RETRY_MS, now = () => Date.now() } = {}) {
     for (let tries = 1; tries <= 3; tries++) {
       try {
         await runSafetyChecks(new Date(now()));
-        if (warnedAt && await tellControl('Risk Secured NCC: DOB Live safety checks are working again.')) warnedAt = 0;
+        if (warnedAt && await warnControl('DOB Live safety checks are working again', 'Risk Secured NCC: DOB Live safety checks are working again.')) warnedAt = 0;
         return;
       } catch (e) {
         console.error(`[safety-check] try ${tries} of 3 failed: ${e.message}`);
@@ -169,7 +199,7 @@ async function tick({ retryMs = RETRY_MS, now = () => Date.now() } = {}) {
       }
     }
     if (now() - warnedAt >= REPEAT_WARNING_MS
-      && await tellControl('Risk Secured NCC ALERT: DOB Live safety checks are not working properly. Missed checks may not be picked up. Please ring officers on duty until told it is working again.')) {
+      && await warnControl('URGENT: DOB Live safety checks are not working', 'Risk Secured NCC ALERT: DOB Live safety checks are not working properly. Missed checks may not be picked up. Please ring officers on duty until told it is working again.')) {
       warnedAt = now();
     }
   } finally { running = false; }
