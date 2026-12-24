@@ -113,5 +113,8 @@ require('./services/leaveReminders').start();
 // Five-minute check that texts officers a reminder before a rostered shift.
 require('./services/shiftReminders').start();
 
+// One-minute check that tells officers which shifts they have just been rostered on.
+require('./services/rosterNotices').start();
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));

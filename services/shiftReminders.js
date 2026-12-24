@@ -114,4 +114,4 @@ function start() {
   setInterval(tick, TICK_MS);
 }
 
-module.exports = { start, runShiftReminders, sendQueuedTests, reminderDue, reminderText, toE164 };
+module.exports = { start, runShiftReminders, sendQueuedTests, reminderDue, reminderText, toE164, london, dayLabel };
