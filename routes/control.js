@@ -15,6 +15,8 @@ const URGENT_PHONE = process.env.CONTROL_URGENT_PHONE || process.env.ESCALATION_
 const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
 const HOURLY_LIMIT = 30;
 const CALL_GAP_MS = 5 * 60 * 1000; // at most one phone call per officer in this time; the text always goes
+const lastCall = new Map(); // officer id -> time of the last call that went through. Lost on a restart, which only means one extra call
+const calledLately = id => Date.now() - (lastCall.get(id) || 0) < CALL_GAP_MS;
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -147,11 +149,11 @@ ${policyTitles.length ? policyTitles.join('; ') : 'None listed.'}`;
   throw lastErr || new Error('AI unavailable');
 }
 
-async function alertUrgent({ officer, site, claimedSite, question, call = true }) {
+async function alertUrgent({ officer, site, claimedSite, question }) {
   const who = `${officer.first_name} ${officer.last_name}`.trim();
   const phone = officer.phone ? ` Officer's number: ${officer.phone}.` : '';
   await sendSms({ to: URGENT_PHONE, body: `URGENT - Ask Control. ${who} ${whereabouts(site, claimedSite)}: "${question.slice(0, 200)}".${phone}` });
-  if (!call) return;
+  if (calledLately(officer.id)) return;
   const twilio = getTwilio();
   if (!twilio) return;
   try {
@@ -159,6 +161,7 @@ async function alertUrgent({ officer, site, claimedSite, question, call = true }
       twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is the Risk Secured control room. Urgent message from officer ${esc(who)} ${esc(whereabouts(site, claimedSite))}. Please check your text messages and call the officer now.</Say><Pause length="1"/><Say voice="Polly.Amy" language="en-GB">Repeat. Urgent message from officer ${esc(who)} ${esc(whereabouts(site, claimedSite))}.</Say></Response>`,
       from: process.env.TWILIO_PHONE_NUMBER, to: URGENT_PHONE,
     });
+    lastCall.set(officer.id, Date.now());
   } catch (e) { console.error('[control] urgent call failed:', e.message); }
 }
 
@@ -238,6 +241,14 @@ router.post('/ask', authenticate, async (req, res, next) => {
     const overLimit = (count || 0) >= HOURLY_LIMIT;
     if (overLimit && !mayBeUrgent) return res.status(429).json({ error: 'too_many', message: 'You have asked a lot of questions in the last hour. Please call your manager.' });
 
+    // Off duty, a danger word on its own ("the break-in last week") does not ring the duty phone.
+    // The Urgent button, or the AI judging that danger is happening now, still does.
+    let flaggedUrgent = req.body.urgent === true || mustRing || (dangerWord && !!site);
+    // Ring before anything slower, such as the AI, has a chance to hold it up
+    let textOnly = calledLately(req.user.id);
+    const alerted = flaggedUrgent;
+    if (alerted) await alertUrgent({ officer: req.user, site, claimedSite, question });
+
     const [{ data: ai }, { data: qaRows }, { data: docs }, { data: shift }, { data: recent }, { data: convo }, { data: rostered }] = await Promise.all([
       !site_id ? { data: null } : supabase.from('site_assignment_instructions').select('sections').eq('site_id', site_id).eq('company_id', req.user.company_id).eq('status', 'published').maybeSingle(),
       supabase.from('control_qa').select('question, answer, site_id').eq('company_id', req.user.company_id).eq('active', true),
@@ -253,9 +264,6 @@ router.post('/ask', authenticate, async (req, res, next) => {
     const history = (convo || []).filter(h => h.outcome !== 'urgent').reverse();
     const qa = (qaRows || []).filter(q => !q.site_id || q.site_id === site_id);
 
-    // Off duty, a danger word on its own ("the break-in last week") does not ring the duty phone.
-    // The Urgent button, or the AI judging that danger is happening now, still does.
-    let flaggedUrgent = req.body.urgent === true || mustRing || (dangerWord && !!site);
     let result;
     try {
       if (overLimit) throw new Error('over the hourly limit, so not asked');
@@ -277,20 +285,15 @@ router.post('/ask', authenticate, async (req, res, next) => {
       try { reminders = await officerReminders(req.user, site_id); } catch (e) { console.error('[control] reminders failed:', e.message); }
     }
 
-    let call = true;
-    if (result.outcome === 'urgent') {
-      const { data: rung } = await supabase.from('control_messages').select('id').eq('officer_id', req.user.id).eq('outcome', 'urgent')
-        .gte('created_at', new Date(Date.now() - CALL_GAP_MS).toISOString()).limit(1);
-      call = !rung?.length;
-      if (!call) result.answer = 'If anyone is in danger, call 999 now. The duty manager was called a few minutes ago, and I have just sent them your new message by text.';
-    }
+    if (!alerted) textOnly = calledLately(req.user.id);
+    if (result.outcome === 'urgent' && textOnly) result.answer = 'If anyone is in danger, call 999 now. The duty manager was called a few minutes ago, and I have just sent them your new message by text.';
 
     const { data: saved } = await supabase.from('control_messages').insert({
       company_id: req.user.company_id, site_id, shift_id: shift?.id || null, officer_id: req.user.id,
       question, answer: result.answer, source: result.source, outcome: result.outcome, reminders,
     }).select('id, created_at').single();
 
-    if (result.outcome === 'urgent') await alertUrgent({ officer: req.user, site, claimedSite, question, call });
+    if (result.outcome === 'urgent') { if (!alerted) await alertUrgent({ officer: req.user, site, claimedSite, question }); }
     else if (result.outcome === 'office' || result.outcome === 'failed') await emailOffice({ officer: req.user, site, question, answer: result.answer, history });
 
     res.json({ data: { id: saved?.id, created_at: saved?.created_at, question, ...result, reminders } });

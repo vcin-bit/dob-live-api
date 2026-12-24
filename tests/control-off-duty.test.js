@@ -143,6 +143,7 @@ test('the hourly limit stops ordinary questions but never an urgent one', async 
   assert.equal(sms.length, 2); assert.equal(prompts.length, 0);
 });
 test('urgent: every message is texted, with one phone call per officer in five minutes', async () => {
+  user.id = 'o-gap';
   const calls = [];
   stub('twilio', () => ({ calls: { create: async c => { calls.push(c); } } }));
   process.env.TWILIO_ACCOUNT_SID = 'made-up'; process.env.TWILIO_AUTH_TOKEN = 'made-up';
@@ -151,8 +152,25 @@ test('urgent: every message is texted, with one phone call per officer in five m
     const second = await ask({ question: 'help again', urgent: true });
     assert.equal(sms.length, 2); assert.equal(calls.length, 1);
     assert.match(second.body.data.answer, /999.*by text/);
-    db.control_messages.forEach(m => { m.created_at = new Date(Date.now() - 6 * 60 * 1000).toISOString(); });
-    await ask({ question: 'help', urgent: true });
+    const now = Date.now; Date.now = () => now() + 6 * 60 * 1000;
+    try { await ask({ question: 'help', urgent: true }); } finally { Date.now = now; }
     assert.equal(calls.length, 2);
   } finally { delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; }
+});
+test('urgent: a call that fails is tried again on the next press, and the officer is not told it went through', async () => {
+  user.id = 'o-retry';
+  let tries = 0;
+  stub('twilio', () => ({ calls: { create: async () => { tries++; if (tries === 1) throw new Error('refused'); } } }));
+  process.env.TWILIO_ACCOUNT_SID = 'made-up'; process.env.TWILIO_AUTH_TOKEN = 'made-up';
+  try {
+    await ask({ question: 'help', urgent: true });
+    const second = await ask({ question: 'help again', urgent: true });
+    assert.equal(tries, 2); assert.doesNotMatch(second.body.data.answer, /few minutes ago/);
+  } finally { delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; }
+});
+test('the Urgent button rings before the AI is asked', async () => {
+  let textsWhenAsked = null;
+  reply = { get outcome() { textsWhenAsked = sms.length; return 'answered'; }, answer: 'ok' };
+  await ask({ question: 'help', urgent: true });
+  assert.equal(textsWhenAsked, 1); assert.equal(sms.length, 1);
 });
