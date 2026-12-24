@@ -14,6 +14,7 @@ import { PortalApp } from './components/Portal';
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 import { OfficerApp } from './components/OfficerShell';
+import { SamHelp } from './components/Sam';
 import { ManagerApp } from './components/ManagerShell';
 
 
@@ -414,6 +415,8 @@ function AuthFlow() {
             )}
           </div>
         </div>
+
+        <SamHelp />
 
         <div style={{textAlign:'center',marginTop:'1.5rem',fontSize:'0.75rem',color:'rgba(255,255,255,0.2)'}}>
           © DOB Live · Secure Officer Management

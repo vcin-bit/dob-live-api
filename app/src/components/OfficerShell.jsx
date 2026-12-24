@@ -245,13 +245,13 @@ function OfficerApp({ user }) {
     );
   }
 
-  // If no site selected and not on site picker page, redirect to site picker (except My Hours, Profile and Ask Control)
-  if (!selectedSite && !['/sites', '/my-hours', '/profile', '/control'].includes(location.pathname)) {
+  // If no site selected and not on site picker page, redirect to site picker (except My Hours, Profile, Policies and Ask Control)
+  if (!selectedSite && !['/sites', '/my-hours', '/profile', '/policies', '/control'].includes(location.pathname)) {
     return <Navigate to="/sites" replace />;
   }
 
-  // LOCK SCREEN — must go on duty before accessing anything (except My Hours, Profile and Ask Control)
-  if (selectedSite && !activeShift && !['/my-hours', '/profile', '/control'].includes(location.pathname)) {
+  // LOCK SCREEN — must go on duty before accessing anything (except My Hours, Profile, Policies and Ask Control)
+  if (selectedSite && !activeShift && !['/my-hours', '/profile', '/policies', '/control'].includes(location.pathname)) {
     return (
       <div style={{minHeight:'100vh',background:'#0b1222',display:'flex',flexDirection:'column'}}>
         <OfficerHeader user={user} selectedSite={selectedSite} activeShift={null} />

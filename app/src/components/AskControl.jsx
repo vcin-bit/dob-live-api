@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { SamFace, SamName, SamTodo } from './Sam';
 
-// Button for Ask Control. On the home screen it shows only at sites where it is switched on.
+// Button for Sam, the AI assistant that answers Ask Control. On the home screen it shows only at sites where it is switched on.
 // With offDuty it is shown before going on duty, and is not about any site.
 function AskControlTile({ site, offDuty }) {
   const [enabled, setEnabled] = useState(false);
@@ -19,9 +20,9 @@ function AskControlTile({ site, offDuty }) {
   return (
     <Link to="/control" style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0.875rem',background:'rgba(59,130,246,0.1)',border:'1px solid rgba(59,130,246,0.3)',borderRadius:'10px',textDecoration:'none',textAlign:'left',marginBottom:'0.625rem'}}>
       <div style={{display:'flex',alignItems:'center',gap:'0.5rem'}}>
-        <span style={{fontSize:'1.25rem'}}>🎧</span>
+        <SamFace size={40} />
         <div>
-          <div style={{fontSize:'0.875rem',fontWeight:600,color:'#60a5fa'}}>Ask Control</div>
+          <SamName size="0.875rem">Ask Sam</SamName>
           <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.35)'}}>{offDuty ? 'Off duty? You can still ask here, 24 hours' : 'Not sure what to do? Ask here, 24 hours'}</div>
         </div>
       </div>
@@ -88,11 +89,14 @@ function AskControlScreen({ user, site, offDuty }) {
   if (!site && !offDuty) return <div style={{padding:'3rem 1.25rem',textAlign:'center',color:'rgba(255,255,255,0.3)',fontSize:'0.875rem'}}>Select a site first</div>;
 
   return (
-    <div style={{display:'flex',flexDirection:'column',height:'calc(100vh - 7.5rem)',padding:'0.75rem 1rem 0'}}>
+    <div style={{display:'flex',flexDirection:'column',height:'calc(100dvh - 9.5rem - env(safe-area-inset-bottom, 0px))',padding:'0.75rem 1rem 0'}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'0.5rem'}}>
-        <div>
-          <div style={{fontSize:'1.0625rem',fontWeight:700,color:'#fff'}}>Ask Control</div>
-          <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.4)'}}>{offDuty ? 'Off duty' : site.name}</div>
+        <div style={{display:'flex',alignItems:'center',gap:'0.625rem'}}>
+          <SamFace size={48} />
+          <div>
+            <SamName size="1.0625rem">Sam</SamName>
+            <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.4)'}}>Ask Control · {offDuty ? 'Off duty' : site.name}</div>
+          </div>
         </div>
         <button onClick={() => navigate('/')} style={{background:'none',border:'none',color:'rgba(255,255,255,0.4)',fontSize:'0.8125rem',cursor:'pointer'}}>Close</button>
       </div>
@@ -103,11 +107,12 @@ function AskControlScreen({ user, site, offDuty }) {
       </div>
 
       <div style={{flex:1,overflowY:'auto',display:'flex',flexDirection:'column',gap:'0.625rem',paddingBottom:'0.5rem'}}>
+        <SamTodo open={!!offDuty} />
         {messages.length === 0 && !sending && (
           <div style={{textAlign:'center',padding:'1.5rem 0.5rem',color:'rgba(255,255,255,0.35)',fontSize:'0.8125rem',lineHeight:1.6}}>
             {offDuty
-              ? `Hi ${user.first_name}. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I do not have the answer, I email it to the office. For questions about a site, ask once you are on duty.`
-              : `Hi ${user.first_name}. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I do not have the answer, I pass it to the office.`}
+              ? `Hi ${user.first_name}, I'm Sam. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I do not have the answer, I email it to the office. For questions about a site, ask once you are on duty.`
+              : `Hi ${user.first_name}, I'm Sam. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I do not have the answer, I pass it to the office.`}
           </div>
         )}
         {messages.map((m, i) => (
@@ -127,7 +132,7 @@ function AskControlScreen({ user, site, offDuty }) {
             )}
           </React.Fragment>
         ))}
-        {sending && <div style={{alignSelf:'flex-start',padding:'0.625rem 0.75rem',color:'rgba(255,255,255,0.4)',fontSize:'0.8125rem'}}>Control is checking the instructions…</div>}
+        {sending && <div style={{alignSelf:'flex-start',padding:'0.625rem 0.75rem',color:'rgba(255,255,255,0.4)',fontSize:'0.8125rem'}}>Sam is checking the instructions…</div>}
         <div ref={bottomRef} />
       </div>
 
