@@ -43,7 +43,7 @@ const RISK_WORDS = new RegExp(`\\b(${[
 ].join('|')})\\b`, 'i');
 // Words that often mean something ordinary ("I can't go on duty", "I cut myself on some glass"). The AI judges these,
 // and if it can't, David is alerted in the same way.
-const UNCLEAR_WORDS = /\b(can'?t (go on(?! (duty|the app|dob live)\b)|carry on|take (it|this|any) ?(any ?)?more|do this any ?more)|kms|(hurt|harm|cut|burn)(ing|ting)? my ?self|(don'?t|do not) (want to|wanna) (live|be here|be around|carry on)|(going to|gonna|about to|threatening to|threatened to|wants? to) jump|say(ing)? goodbye|goodbye (all|everyone))\b/i;
+const UNCLEAR_WORDS = /\b(can'?t (go on(?! (duty|shift|patrol|the app|dob live)\b)|carry on|take (it|this|any) ?(any ?)?more|do this any ?more)|kms|(hurt|harm|cut|burn)(ing|ting)? my ?self|(don'?t|do not) (want to|wanna) (live|be here|be around|carry on)|(going to|gonna|about to|threatening to|threatened to|wants? to) jump|(took|taken|taking|swallowed) (loads|lots|a lot|too many|a load|a bunch|all)( of)?( my| the)? (pills|tablets|meds|medication|painkillers|paracetamol)|say(ing)? goodbye|goodbye (all|everyone))\b/i;
 const WELLBEING_WORDS = /\b(depress(ed|ion)|anxi(ety|ous)|stressed|panic attacks?|mental health|not coping|can'?t cope|struggling (with my|to cope|mentally)|burn(t|ed) out|lonely|grie(f|ving)|bereave\w*|feel(ing)? (so |really |very )?(low|down|awful|hopeless)|(mental|nervous|emotional) breakdown)\b/i;
 const WELLBEING_REPLY = "Thank you for telling me. That sounds hard, and it's OK to say so. I'm an AI, not a counsellor, but the people below are good to talk to. I can also ask David to get in touch with you. That's up to you.";
 const RISK_REPLY = "I'm really glad you told me. You matter, and you don't have to face this on your own. If you're in danger, call 999 now. To talk to someone straight away, day or night, ring Samaritans free on 116 123.";
@@ -351,8 +351,8 @@ const noticeLines = () => [
   `If you ask me to, or I think you may be in danger, I tell David${SECOND ? ` (and ${SECOND.name}, if you may be in danger)` : ''}. The message has your name, number and where you are working, not what you typed.`,
   'If you press Urgent, or describe an emergency such as an attack or a fire, your words go to David so he can act.',
   "If I can't answer a question, I email it to David with your words. Questions are saved, so please leave out health details you don't want him to see.",
-  "I try not to save or pass on what you type about how you feel, but I can miss some. An AI company, Anthropic, reads what you type so I can answer. It normally deletes it within 30 days.",
-  'We keep requests for contact and safety alerts for 6 months, then delete them. The text company, Twilio, sends the texts. We wipe those from its records after a day, but its backups can last another 30 days.',
+  "I try not to save or pass on what you type about how you feel, but I can miss some. An AI company, Anthropic, reads what you type so I can answer. It normally deletes it within 30 days. If its safety checks flag a message, it can keep it for up to 2 years.",
+  'We keep requests for contact and safety alerts for 6 months, then delete them. Twilio sends the texts. We remove the wording from our Twilio account after a day. Twilio can keep restricted copies for longer.',
 ];
 
 // GET /api/control/notice — the privacy wording, and whether this officer has seen this version
@@ -513,6 +513,9 @@ router.post('/ask', authenticate, async (req, res, next) => {
       told = await emailOffice({ officer: req.user, site, question, answer: result.answer, history });
       if (!told) result.answer = `I tried to email this to David but it did not go through. Please ring the office on ${OFFICE_PHONE}.`;
     }
+
+    // Never leave someone not knowing that David was alerted, whatever the answer turned out to be
+    if (welfareSent && result.outcome !== 'urgent') result.answer += ` As it sounded like you may be hurt or in danger: ${sayWelfareSent(welfareSent)}`;
 
     if (keepOut) return res.json({ data: { question, ...result, told, support: true, reminders: [] } });
 

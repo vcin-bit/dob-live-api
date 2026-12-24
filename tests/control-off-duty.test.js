@@ -218,7 +218,7 @@ test('risk to life on duty, or with the AI down: same welfare route, words go no
     assert.equal(db.welfare_alerts.length, 1); assert.equal(prompts.length, 0); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
   }
 });
-const UNCLEAR = ["I can't go on", 'i dont wanna be here anymore', 'the van has done 40 kms', "I've cut myself on broken glass", 'I hurt myself lifting the barrier', "I don't want to live in Dudley", "I don't want to be here"];
+const UNCLEAR = ["I can't go on", 'i dont wanna be here anymore', 'the van has done 40 kms', "I've cut myself on broken glass", 'I hurt myself lifting the barrier', 'taken loads of pills', "I don't want to live in Dudley", "I don't want to be here"];
 test('unclear words: the AI judges them, and with the AI down David gets a welfare text without the words', async () => {
   for (const [i, words] of UNCLEAR.entries()) {
     const question = `${words} PRIVATEWORDS`;
@@ -237,12 +237,15 @@ test('unclear words with danger, on duty: David is alerted at once without the w
   reply = { get outcome() { assert.equal(sms.length, 1); return 'risk'; }, answer: 'ok' };
   await ask({ site_id: 's-1', question: "I can't go on, I have a knife PRIVATEWORDS" });
   assert.equal(sms.length, 1); assert.match(sms[0].body, /WELFARE/); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
-  reply = { outcome: 'urgent', answer: 'ok' };
+  reply = { outcome: 'answered', answer: 'The first aid box is in the hut.', source: 'x' }; sms = [];
+  const plainAnswer = await ask({ site_id: 's-1', question: "I've cut myself and it is bleeding" });
+  assert.match(sms[0].body, /WELFARE/); assert.match(plainAnswer.body.data.answer, /first aid box.*texted David/);
+  sms = [{}]; reply = { outcome: 'urgent', answer: 'ok' };
   const r = await ask({ site_id: 's-1', question: 'I cut myself fighting an intruder' });
   assert.equal(r.body.data.outcome, 'urgent'); assert.match(sms[2].body, /URGENT.*intruder/);
 });
 test('ordinary messages are not treated as a risk, even with the AI down', async () => {
-  for (const question of ["I can't go on duty, the button is grey", 'cant go on the app', 'Van breakdown on site', 'depress the button', 'struggling with the gate']) {
+  for (const question of ["I can't go on duty, the button is grey", 'cant go on the app', "I can't go on shift tomorrow", "can't go on patrol, the gate is locked", 'Van breakdown on site', 'depress the button', 'struggling with the gate']) {
     reply = { outcome: 'answered', answer: 'ok' }; assert.equal((await ask({ question })).body.data.outcome, 'answered', question);
     reply = new Error('down'); assert.equal((await ask({ question })).body.data.outcome, 'failed', question);
   }

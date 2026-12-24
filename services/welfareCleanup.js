@@ -1,5 +1,5 @@
 // Keeps welfare records no longer than officers are told. Runs inside the API on an hourly check:
-// 1. A day after a welfare text was sent, its wording is wiped from Twilio's records.
+// 1. A day after a welfare text was sent, its wording is removed from our Twilio account.
 // 2. After 6 months the record of who and when is deleted. Only a count for the quarter stays, with no names.
 
 const supabase = require('../lib/supabase');
