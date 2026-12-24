@@ -6,30 +6,39 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const stub = (path, exports) => { const file = require.resolve(path); require.cache[file] = { id: file, filename: file, loaded: true, exports }; };
 
-let shift, sent, logged, broken;
+let shift, sent, logged, broken, brokenTable, twilioDown;
+// Behaves like the real client: failures come back as { error }, and an update only touches a row that matches
 stub('../lib/supabase', { from: table => {
-  let change = null;
+  let change = null, row = null, wants = null;
+  const fails = () => broken || brokenTable === table;
   const q = {
-    insert: async row => { logged.push(row); return {}; },
+    insert: r => { row = r; return q; },
     update: v => { change = v; return q; },
-    then: (ok, bad) => {
-      if (broken) return Promise.reject(new Error('Sam Example at Example Park')).then(ok, bad);
-      if (change) Object.assign(shift, change);
-      return Promise.resolve({ data: table === 'shifts' ? [shift] : [] }).then(ok, bad);
-    },
+    eq: (col, v) => { if (change && col === 'safety_alert_level') wants = v; return q; },
+    or: () => { wants = 0; return q; },
+    then: (ok, bad) => Promise.resolve().then(() => {
+      if (fails() || (change && brokenTable === 'updates')) return { data: null, error: { message: 'database is down' } };
+      if (row) { logged.push(row); return { data: null, error: null }; }
+      if (change) {
+        if ((shift.safety_alert_level || 0) !== wants) return { data: [], error: null };
+        Object.assign(shift, change); return { data: [{ id: shift.id }], error: null };
+      }
+      return { data: table === 'shifts' ? [{ ...shift }] : [], error: null };
+    }).then(ok, bad),
   };
-  for (const f of ['select', 'eq', 'gte', 'order', 'limit']) q[f] = () => q;
+  for (const f of ['select', 'gte', 'order', 'limit']) q[f] = () => q;
   return q;
 } });
 stub('../middleware/auth', { authenticate: (req, res, next) => next(), requireRole: () => (req, res, next) => next() });
 stub('../services/notifications', { sendSms: async () => true, sendEmail: async () => true });
-stub('twilio', () => ({ messages: { create: async m => { sent.push(['text', m.to]); } }, calls: { create: async c => { sent.push(['call', c.to]); } } }));
+stub('twilio', () => ({ messages: { create: async m => { if (twilioDown) throw new Error('down'); sent.push(['text', m.to]); texts.push(m.body); } }, calls: { create: async c => { if (twilioDown) throw new Error('down'); sent.push(['call', c.to]); } } }));
 
+const texts = [];
 let server, base;
 before(async () => { const app = express(); app.use(express.json(), require('../routes/escalation')); server = app.listen(0); await new Promise(r => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`; });
 after(() => server.close());
 beforeEach(() => {
-  sent = []; logged = []; broken = false;
+  sent = []; logged = []; texts.length = 0; broken = false; brokenTable = null; twilioDown = false;
   shift = { id: 'sh', site_id: 's', status: 'ACTIVE', safety_alert_level: 0, site: { id: 's', name: 'Example Park' }, officer: { id: 'o', first_name: 'Sam', last_name: 'Example', phone: '07000000002', company_id: 'c' } };
 });
 const run = async minutesLate => {
@@ -60,7 +69,47 @@ test('a shift marked as not needing safety checks is left alone', async () => {
   shift.check_calls_required = false;
   assert.equal((await run(30)).body.checked, 0); assert.deepEqual(sent, []);
 });
-test('when it goes wrong the answer says only that it failed', async () => {
-  broken = true; const err = console.error; console.error = () => {};
-  try { const r = await run(30); assert.equal(r.status, 500); assert.deepEqual(r.body, { error: 'failed' }); } finally { console.error = err; }
+const quietly = async fn => { const err = console.error; console.error = () => {}; try { return await fn(); } finally { console.error = err; } };
+const late = mins => { shift.checked_in_at = new Date(Date.now() - (60 + mins) * 60000 - 5000).toISOString(); };
+const { tick, runSafetyChecks } = require('../services/safetyChecks');
+
+test('when it goes wrong the answer says only that it failed', () => quietly(async () => {
+  broken = true; const r = await run(30); assert.equal(r.status, 500); assert.deepEqual(r.body, { error: 'failed' });
+}));
+test('two runs at the same moment send each alert once', async () => {
+  for (const [mins, count] of [[5, 1], [10, 1], [15, 1], [20, 2]]) {
+    late(mins); sent = [];
+    await Promise.all([runSafetyChecks(), runSafetyChecks(), runSafetyChecks()]);
+    assert.equal(sent.length, count, `${mins} minutes`);
+  }
+  assert.equal(logged.length, 1);
 });
+test('if the last checks cannot be read, the officer is not wrongly texted', () => quietly(async () => {
+  brokenTable = 'occurrence_logs'; late(30);
+  await assert.rejects(runSafetyChecks()); assert.deepEqual(sent, []); assert.equal(shift.safety_alert_level, 0);
+}));
+test('if control cannot be reached the step is handed back and sent on the next try', () => quietly(async () => {
+  shift.safety_alert_level = 3; late(20); twilioDown = true;
+  await assert.rejects(runSafetyChecks()); assert.equal(shift.safety_alert_level, 3); assert.equal(logged.length, 0);
+  twilioDown = false; await runSafetyChecks();
+  assert.deepEqual(sent, [['text', CONTROL], ['call', CONTROL]]); assert.equal(shift.safety_alert_level, 4);
+}));
+test('database down: control is texted after three tries, not again for 30 minutes, then told when it works', () => quietly(async () => {
+  let clock = Date.now(); const go = () => tick({ retryMs: 1, now: () => clock });
+  broken = true; late(-30);
+  await go(); assert.deepEqual(sent, [['text', CONTROL]]); assert.match(texts[0], /not working/);
+  clock += 5 * 60000; await go(); assert.equal(sent.length, 1);
+  clock += 26 * 60000; await go(); assert.equal(sent.length, 2);
+  broken = false; late(-30); clock = Date.now(); await go();
+  assert.equal(sent.length, 3); assert.match(texts[2], /working again/);
+  await go(); assert.equal(sent.length, 3);
+}));
+test('a short database blip is retried and nobody is texted', () => quietly(async () => {
+  broken = true; late(-30); setTimeout(() => { broken = false; }, 15);
+  await tick({ retryMs: 30 }); assert.deepEqual(sent, []);
+}));
+test('if the alert step cannot be saved, control is still told, once', () => quietly(async () => {
+  shift.safety_alert_level = 3; late(20); brokenTable = 'updates';
+  await assert.rejects(runSafetyChecks()); await assert.rejects(runSafetyChecks());
+  assert.deepEqual(sent, [['text', CONTROL], ['call', CONTROL]]);
+}));
