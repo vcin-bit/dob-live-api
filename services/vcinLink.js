@@ -70,7 +70,7 @@ async function sendToVcin(log, retryAfter = RETRY_AFTER_MS) {
 }
 
 // What VCIN says about a plate, for the officer who is signed in, at the site they are on shift at.
-// status: off | off_shift | not_a_plate | unavailable | ok. Never throws. "unavailable" must never
+// status: off | off_shift | not_a_plate | limit | unavailable | ok. Never throws. "unavailable" must never
 // be shown as if nothing is known about the vehicle.
 async function checkInVcin(registration, user) {
   const { VCIN_LINK_URL, VCIN_LINK_SECRET, VCIN_LINK_COMPANY_ID } = process.env;
@@ -81,11 +81,13 @@ async function checkInVcin(registration, user) {
 
     const { data: shift, error } = await supabase.from('shifts').select('site:sites(name)')
       .eq('company_id', user.company_id).eq('officer_id', user.id).eq('status', 'ACTIVE')
+      .gte('start_time', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()) // not one somebody forgot to end
       .order('start_time', { ascending: false }).limit(1).maybeSingle();
     if (error) throw error;
     if (!shift?.site?.name) return { status: 'off_shift' };
 
     const response = await post(new URL('vehicle-alerts', VCIN_LINK_URL), { vrn, site_name: shift.site.name, checked_by: user.id }, CHECK_TIMEOUT_MS);
+    if (response.status === 429) return { status: 'limit' };
     if (!response.ok) throw new Error(`VCIN answered ${response.status}`);
     const { site_matched, banned, alert } = await response.json();
     if (typeof site_matched !== 'boolean' || typeof banned !== 'boolean' || (alert !== null && !Number.isInteger(alert?.level))) throw new Error('VCIN gave an answer that makes no sense');

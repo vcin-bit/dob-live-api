@@ -9,13 +9,13 @@ const GREY = { bg: 'rgba(255,255,255,0.04)', border: 'rgba(255,255,255,0.18)', t
 
 const PROBLEMS = {
   unavailable: { title: "THIS PLATE COULDN'T BE CHECKED", text: "That doesn't mean it is clear. Stay alert and carry on with your report.", retry: true },
-  limit: { title: 'NO MORE PLATE CHECKS THIS HOUR', text: "This plate was not checked, so that doesn't mean it is clear. Tell your control room if you are worried about it." },
+  limit: { title: 'NO MORE PLATE CHECKS FOR NOW', text: "This plate was not checked, so that doesn't mean it is clear. Tell your control room if you are worried about it." },
   not_a_plate: { title: 'NOT CHECKED IN VCIN', text: "That doesn't look like a full number plate." },
   off_shift: { title: 'NOT CHECKED IN VCIN', text: 'Plates are only checked while you are on shift.' },
 };
 
 // Is this worth stopping an officer for, after they have already submitted the report?
-export const needsShowing = result => !!result && (['unavailable', 'limit'].includes(result.status) || (result.status === 'ok' && (result.banned || !!result.alert)));
+export const needsShowing = result => !!result && (['unavailable', 'limit'].includes(result.status) || (result.status === 'ok' && (result.banned || !!result.alert || !result.site_matched)));
 
 function Box({ look, children }) {
   return <div role="status" style={{ marginTop: '8px', padding: '12px', background: look.bg, border: `2px solid ${look.border}`, borderRadius: '10px' }}>{children}</div>;
@@ -48,7 +48,7 @@ export default function VcinAlert({ result, onRetry }) {
       {alert && (
         <div style={{ marginTop: banned ? '10px' : 0 }}>
           <Title look={look}>{alert.level >= 3 ? '⚠ ' : ''}VCIN LEVEL {alert.level} OF 5: {String(alert.label || '').toUpperCase()}</Title>
-          <Text>{alert.advice}</Text>
+          {!(banned && alert.level < 3) && <Text>{alert.advice}</Text>}
           <Small>{alert.reports} {alert.reports === 1 ? 'report' : 'reports'}{lastSeen ? `, last one on ${lastSeen}` : ''}</Small>
         </div>
       )}

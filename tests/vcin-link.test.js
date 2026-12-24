@@ -10,11 +10,12 @@ require.cache[lib] = { id: lib, filename: lib, loaded: true, exports: {
     const query = {
       select: () => query,
       eq: (column, value) => { wanted[column] = value; return query; },
+      gte: (column, value) => { wanted.since = value; return query; },
       order: () => query,
       limit: () => query,
       maybeSingle: async () => {
         assert.equal(table, 'shifts');
-        return { data: wanted.status === 'ACTIVE' && wanted.company_id === 'co-1' && wanted.officer_id === 'o-1' ? { site: { name: 'Example Park' } } : null, error: null };
+        return { data: wanted.status === 'ACTIVE' && wanted.company_id === 'co-1' && wanted.officer_id === 'o-1' && new Date(wanted.since) <= shiftStarted ? { site: { name: 'Example Park' } } : null, error: null };
       },
       single: async () => (wanted.id === 's-1' && wanted.company_id === 'co-1'
         ? { data: { name: 'Example Park' }, error: null } : { data: null, error: { message: 'no rows' } }),
@@ -24,7 +25,7 @@ require.cache[lib] = { id: lib, filename: lib, loaded: true, exports: {
 } };
 const { sendToVcin, plateToSend, checkInVcin } = require('../services/vcinLink');
 
-let server, received, answers, reply;
+let server, received, answers, reply, shiftStarted;
 before(async () => {
   server = http.createServer((req, res) => {
     let body = '';
@@ -38,7 +39,7 @@ before(async () => {
 });
 after(() => server.close());
 beforeEach(() => {
-  received = []; answers = []; reply = '{}';
+  received = []; answers = []; reply = '{}'; shiftStarted = new Date();
   process.env.VCIN_LINK_URL = `http://127.0.0.1:${server.address().port}/`;
   process.env.VCIN_LINK_SECRET = 'made-up';
   process.env.VCIN_LINK_COMPANY_ID = 'co-1';
@@ -105,13 +106,16 @@ test('no check for another company, off shift, or without a real plate', async (
   assert.equal((await checkInVcin('XX01AAA', { id: 'o-1', company_id: 'co-2' })).status, 'off');
   assert.equal((await checkInVcin('XX01AAA', { id: 'o-2', company_id: 'co-1' })).status, 'off_shift');
   assert.equal((await checkInVcin('UNKNOWN', officer)).status, 'not_a_plate');
+  shiftStarted = new Date(Date.now() - 25 * 60 * 60 * 1000); // never ended
+  assert.equal((await checkInVcin('XX01AAA', officer)).status, 'off_shift');
+  shiftStarted = new Date();
   delete process.env.VCIN_LINK_SECRET;
   assert.equal((await checkInVcin('XX01AAA', officer)).status, 'off');
   assert.equal(received.length, 0);
 });
 
 test('any fault is "unavailable", never "nothing known"', async () => {
-  for (const status of [404, 401, 429, 500, 503]) {
+  for (const status of [404, 401, 500, 503]) {
     answers = [status]; reply = JSON.stringify(clear);
     assert.deepEqual(await checkInVcin('XX01AAA', officer), { status: 'unavailable' });
   }
@@ -119,6 +123,8 @@ test('any fault is "unavailable", never "nothing known"', async () => {
     answers = [200]; reply = nonsense;
     assert.deepEqual(await checkInVcin('XX01AAA', officer), { status: 'unavailable' });
   }
+  answers = [429];
+  assert.deepEqual(await checkInVcin('XX01AAA', officer), { status: 'limit' });
   process.env.VCIN_LINK_URL = 'http://127.0.0.1:1/';
   assert.deepEqual(await checkInVcin('XX01AAA', officer), { status: 'unavailable' });
 });
