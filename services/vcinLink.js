@@ -3,9 +3,12 @@
 //   VCIN_LINK_SECRET      shared with VCIN's server
 //   VCIN_LINK_COMPANY_ID  the one DOB Live company whose reports are sent
 // The description, photos and officer's name are never sent.
+// checkInVcin asks VCIN for its alert on one plate. The answer is shown to the officer and must
+// never be saved, logged or emailed here: VCIN could not correct or remove a copy.
 const supabase = require('../lib/supabase');
 
 const TIMEOUT_MS = 60 * 1000; // VCIN's server can take a while to wake up
+const CHECK_TIMEOUT_MS = 8 * 1000; // an officer is waiting for this one
 const RETRY_AFTER_MS = [30 * 1000, 5 * 60 * 1000];
 
 // A real plate has letters and numbers. "NA", "UNKNOWN" and "NO PLATES" are not sent.
@@ -14,13 +17,17 @@ function plateToSend(value) {
   return plate.length >= 2 && plate.length <= 8 && /[A-Z]/.test(plate) && /\d/.test(plate) ? plate : null;
 }
 
-async function send(report) {
-  const response = await fetch(process.env.VCIN_LINK_URL, {
+function post(url, body, timeout) {
+  return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.VCIN_LINK_SECRET}` },
-    body: JSON.stringify(report),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
   });
+}
+
+async function send(report) {
+  const response = await post(process.env.VCIN_LINK_URL, report, TIMEOUT_MS);
   if (response.ok) return;
   const error = new Error(`VCIN answered ${response.status}`);
   error.final = response.status >= 400 && response.status < 500 && response.status !== 429;
@@ -62,4 +69,31 @@ async function sendToVcin(log, retryAfter = RETRY_AFTER_MS) {
   }
 }
 
-module.exports = { sendToVcin, plateToSend };
+// What VCIN says about a plate, for the officer who is signed in, at the site they are on shift at.
+// status: off | off_shift | not_a_plate | unavailable | ok. Never throws. "unavailable" must never
+// be shown as if nothing is known about the vehicle.
+async function checkInVcin(registration, user) {
+  const { VCIN_LINK_URL, VCIN_LINK_SECRET, VCIN_LINK_COMPANY_ID } = process.env;
+  if (!VCIN_LINK_URL || !VCIN_LINK_SECRET || !VCIN_LINK_COMPANY_ID || user.company_id !== VCIN_LINK_COMPANY_ID) return { status: 'off' };
+  try {
+    const vrn = plateToSend(registration);
+    if (!vrn) return { status: 'not_a_plate' };
+
+    const { data: shift, error } = await supabase.from('shifts').select('site:sites(name)')
+      .eq('company_id', user.company_id).eq('officer_id', user.id).eq('status', 'ACTIVE')
+      .order('start_time', { ascending: false }).limit(1).maybeSingle();
+    if (error) throw error;
+    if (!shift?.site?.name) return { status: 'off_shift' };
+
+    const response = await post(new URL('vehicle-alerts', VCIN_LINK_URL), { vrn, site_name: shift.site.name, checked_by: user.id }, CHECK_TIMEOUT_MS);
+    if (!response.ok) throw new Error(`VCIN answered ${response.status}`);
+    const { site_matched, banned, alert } = await response.json();
+    if (typeof site_matched !== 'boolean' || typeof banned !== 'boolean' || (alert !== null && !Number.isInteger(alert?.level))) throw new Error('VCIN gave an answer that makes no sense');
+    return { status: 'ok', site_matched, banned, alert };
+  } catch (e) {
+    console.error('[vcin-link] a plate check failed:', e.message);
+    return { status: 'unavailable' };
+  }
+}
+
+module.exports = { sendToVcin, plateToSend, checkInVcin };

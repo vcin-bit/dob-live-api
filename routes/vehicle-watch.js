@@ -2,6 +2,8 @@ const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { sendEmail } = require('../services/notifications');
+const { checkInVcin } = require('../services/vcinLink');
+const rateLimit = require('express-rate-limit');
 
 const MANAGERS = ['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'];
 
@@ -146,6 +148,22 @@ router.get('/check', authenticate, async (req, res, next) => {
       previous_count: sightings.length,
       sightings: sightings.slice(0, 5).map(({ occurred_at, site_name, title }) => ({ occurred_at, site_name, title })),
     });
+  } catch (err) { next(err); }
+});
+
+// POST /api/vehicle-watch/vcin { reg } — VCIN's alert for a plate, for an officer on shift.
+// A POST, so the plate stays out of the server's web logs. Who and where come from the sign-in
+// and the current shift, never from the phone. The answer is shown and not kept.
+const vcinLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  keyGenerator: req => req.user.id,
+  handler: (req, res) => res.json({ status: 'limit' }),
+});
+router.post('/vcin', authenticate, vcinLimit, async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await checkInVcin(req.body.reg, req.user));
   } catch (err) { next(err); }
 });
 

@@ -6,6 +6,7 @@ import { MapPinIcon, ClipboardDocumentListIcon } from '@heroicons/react/24/outli
 import { LOG_TYPE_CONFIG } from '../lib/constants';
 import { compressImage, isImage } from '../lib/imageUtils';
 import { useInAppCamera } from './InAppCamera';
+import VcinAlert, { needsShowing } from './VcinAlert';
 
 // ── Types config ─────────────────────────────────────────────────────────────
 const HIGH_PRIORITY = [
@@ -110,6 +111,25 @@ function LogEntryScreen({ user, site, shift }) {
     }, 600);
     return () => { cancelled = true; clearTimeout(t); };
   }, [vehicleReg]);
+
+  // Vehicle report: VCIN's alert for the plate, asked for once the officer has finished typing it.
+  // Each answer keeps its plate, so it can never be shown against a different one.
+  const [vcinAnswer, setVcinAnswer] = useState(null);
+  const vcin = vcinAnswer?.reg === vehicleReg ? vcinAnswer.result : null;
+  const [reportSaved, setReportSaved] = useState(false);
+  const vcinCheck = useRef(null);
+  function checkVcin(again) {
+    if (vehicleReg.length < 2) return Promise.resolve(null);
+    if (vcinCheck.current?.reg === vehicleReg && !again) return vcinCheck.current.answer;
+    const reg = vehicleReg;
+    setVcinAnswer({ reg, result: { status: 'checking' } });
+    const check = { reg };
+    check.answer = api.vehicleWatch.vcin(vehicleReg)
+      .catch(() => ({ status: 'unavailable' }))
+      .then(r => { const result = r || { status: 'unavailable' }; if (vcinCheck.current === check) setVcinAnswer({ reg, result }); return result; });
+    vcinCheck.current = check;
+    return check.answer;
+  }
   const type = getType(form.log_type);
   const API = import.meta.env.VITE_API_URL || 'https://dob-live-api.onrender.com';
 
@@ -396,6 +416,14 @@ function LogEntryScreen({ user, site, shift }) {
   );
 
   // ── VEHICLE REPORT ──────────────────────────────────────────────────────────
+  // The report is saved, but the officer submitted before seeing what VCIN says about the plate
+  if (form.log_type === 'VEHICLE' && reportSaved) return (
+    <div style={{padding:'1rem 1rem 5rem'}}>
+      <div style={{fontSize:'1.125rem',fontWeight:700,color:'#4ade80',marginBottom:'4px'}}>✓ Vehicle report submitted</div>
+      <VcinAlert result={vcin} onRetry={() => checkVcin(true)} />
+      <button onClick={() => navigate('/', { state: { message: 'Vehicle report submitted' } })} style={{...S.btn('#1a52a8'),marginTop:'16px'}}>DONE</button>
+    </div>
+  );
   if (form.log_type === 'VEHICLE') return (
     <div style={{padding:'1rem 1rem 5rem'}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'1.25rem'}}>
@@ -421,7 +449,8 @@ function LogEntryScreen({ user, site, shift }) {
 
       <div style={{marginBottom:'14px'}}>
         <div style={S.label}>REGISTRATION *</div>
-        <input value={form.visitor_vehicle_reg||''} onChange={e=>f('visitor_vehicle_reg',e.target.value.toUpperCase())} placeholder="e.g. AB12 CDE" style={{...S.input,textTransform:'uppercase',letterSpacing:'0.1em',fontSize:'1.125rem'}} />
+        <input value={form.visitor_vehicle_reg||''} onChange={e=>f('visitor_vehicle_reg',e.target.value.toUpperCase())} onBlur={() => checkVcin()} placeholder="e.g. AB12 CDE" style={{...S.input,textTransform:'uppercase',letterSpacing:'0.1em',fontSize:'1.125rem'}} />
+        <VcinAlert result={vcin} onRetry={() => checkVcin(true)} />
         {regCheck && (
           <div style={{marginTop:'8px',padding:'12px',background:'rgba(251,191,36,0.1)',border:'2px solid rgba(251,191,36,0.55)',borderRadius:'10px'}}>
             <div style={{fontSize:'14px',fontWeight:700,color:'#fbbf24',marginBottom:'4px'}}>⚠ {regCheck.on_watch_list ? 'ON THE WATCH LIST' : 'THIS VEHICLE HAS BEEN SEEN BEFORE'}</div>
@@ -514,6 +543,8 @@ function LogEntryScreen({ user, site, shift }) {
         if (!form.visitor_vehicle_reg?.trim()) { setError('Registration is required'); return; }
         if (!form.description.trim()) { setError('Description is required'); return; }
         setSubmitting(true); setError('');
+        // Not seen VCIN's answer for this plate yet? Ask now, but never hold up the report for it.
+        const vcinPending = !vcin || vcin.status === 'checking' ? checkVcin() : null;
         try {
           await api.logs.create({
             site_id: site?.id, shift_id: shift?.id || null, log_type: 'VEHICLE_CHECK',
@@ -530,6 +561,10 @@ function LogEntryScreen({ user, site, shift }) {
               ...(form.police_reported ? { police_reported: true, police_force: form.police_force, police_incident_number: form.police_incident_number } : { police_reported: false }),
             },
           });
+          if (vcinPending) {
+            setReportSaved(true);
+            if (needsShowing(await vcinPending)) return;
+          }
           navigate('/', { state: { message: 'Vehicle report submitted' } });
         } catch (e) { setError(e.message); }
         finally { setSubmitting(false); }
