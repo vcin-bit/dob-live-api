@@ -116,5 +116,11 @@ require('./services/shiftReminders').start();
 // Hourly check that wipes the wording of welfare texts at Twilio, and deletes welfare records after 6 months.
 require('./services/welfareCleanup').start();
 
+// Five-minute check for officers on duty whose safety check is overdue.
+require('./services/safetyChecks').start();
+
+// Tells the second person about a welfare alert David did not answer, if a restart got in the way.
+require('./routes/control').startWelfareCheck();
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));

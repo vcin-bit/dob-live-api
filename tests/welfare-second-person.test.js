@@ -1,30 +1,95 @@
 // Runs without a network or database: node --test tests/welfare-second-person.test.js
 process.env.CONTROL_WELFARE_PHONE_2 = '+440000000002'; process.env.CONTROL_WELFARE_NAME_2 = 'Pat';
-process.env.CONTROL_URGENT_PHONE = '+440000000001';
+process.env.CONTROL_URGENT_PHONE = '+440000000001'; process.env.RENDER_EXTERNAL_URL = 'https://api.example';
 process.env.TWILIO_ACCOUNT_SID = 'made-up'; process.env.TWILIO_AUTH_TOKEN = 'made-up';
-const { test } = require('node:test');
+const { test, before, after, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const realTwilio = require('twilio');
 const stub = (path, exports) => { const file = require.resolve(path); require.cache[file] = { id: file, filename: file, loaded: true, exports }; };
+const DAVID = '+440000000001', PAT = '+440000000002';
 
-const rows = [], sms = [], calls = []; let down = [];
-stub('../lib/supabase', { from: t => { const q = { insert: async r => { rows.push([t, r]); return {}; }, then: ok => Promise.resolve({ data: [{ id: 's' }], error: null }).then(ok) }; for (const f of ['select', 'eq', 'limit']) q[f] = () => q; return q; } });
+let rows, sms, calls, down, dbDown;
+stub('../lib/supabase', { from: table => {
+  let change = null, single = false; const tests = [];
+  const q = {
+    insert: r => { if (!dbDown) rows.push({ table, ...r }); return Promise.resolve({ error: dbDown ? { message: 'down' } : null }); },
+    update: v => { change = v; return q; }, select: () => q, limit: () => q, gte: () => q, lte: () => q, neq: () => q, in: () => q, order: () => q,
+    maybeSingle: () => { single = true; return q; }, eq: (c, v) => { if (table === 'welfare_alerts') tests.push(r => r[c] === v); return q; },
+    then: (ok, bad) => {
+      if (table !== 'welfare_alerts') return Promise.resolve({ data: [{ id: 's' }], error: null }).then(ok, bad);
+      if (dbDown) return Promise.resolve({ data: null, error: { message: 'down' } }).then(ok, bad);
+      const hit = rows.filter(r => r.table === table && tests.every(t => t(r)));
+      if (change) hit.forEach(r => Object.assign(r, change));
+      const data = hit.map(r => ({ ...r, officer: { id: r.officer_id, first_name: 'Sam', last_name: 'Example' } }));
+      return Promise.resolve({ data: single ? data[0] || null : data, error: null }).then(ok, bad);
+    },
+  };
+  return q;
+} });
 stub('../middleware/auth', { authenticate: (req, res, next) => { req.user = { id: req.headers['x-id'], company_id: 'c', role: 'OFFICER', first_name: 'Sam', last_name: 'Example' }; next(); }, requireRole: () => (req, res, next) => next() });
 stub('../services/notifications', { sendSms: async m => { sms.push(m); return down.includes(m.to) ? false : `SM${sms.length}`; }, sendEmail: async () => true });
-stub('twilio', () => ({ calls: { create: async c => { if (down.includes(c.to)) throw new Error('refused'); calls.push(c.to); } } }));
+stub('twilio', Object.assign(() => ({ calls: { create: async c => { if (down.includes(c.to)) throw new Error('refused'); calls.push(c); } } }), { validateRequest: realTwilio.validateRequest }));
 
-test('a risk to life texts and rings both people, says who was told, and a contact request goes to David only', async () => {
-  const app = express(); app.use(express.json(), require('../routes/control'));
-  const server = app.listen(0); const base = `http://127.0.0.1:${server.address().port}`;
-  const post = async (id, path, body) => (await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-id': id }, body: JSON.stringify(body) })).json();
-  const risk = async id => (await post(id, '/ask', { question: 'I want to die PRIVATEWORDS' })).data.answer;
-  try {
-    assert.match(await risk('a'), /to David and to Pat/); assert.equal(sms.length, 2); assert.equal(calls.length, 2);
-    assert.deepEqual([rows[0][1].second_told, rows[0][1].text_ids.length], [true, 2]);
-    down = ['+440000000001']; assert.match(await risk('b'), /could not reach David.*Pat/);
-    down = ['+440000000002']; const c = await risk('c'); assert.match(c, /texted David/); assert.doesNotMatch(c, /Pat/); assert.equal(rows[2][1].second_told, false);
-    down = ['+440000000001', '+440000000002']; assert.match(await risk('d'), /did not go through.*0121/);
-    down = []; sms.length = 0; await post('e', '/contact-me', { by: 'text' }); assert.deepEqual(sms.map(m => m.to), ['+440000000001']);
-    assert.doesNotMatch(JSON.stringify([rows, sms]), /PRIVATEWORDS/);
-  } finally { server.close(); }
+let server, base, realError, n = 0;
+before(async () => {
+  realError = console.error; console.error = () => {};
+  const app = express(); app.use(express.json(), express.urlencoded({ extended: true })); app.use('/api/control', require('../routes/control'));
+  server = app.listen(0); await new Promise(r => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`;
 });
+after(() => { server.close(); console.error = realError; });
+beforeEach(() => { mock.timers.reset(); rows = []; sms = []; calls = []; down = []; dbDown = false; mock.timers.enable({ apis: ['setTimeout'] }); });
+const post = async (path, body, id = `o${++n}`) => (await fetch(`${base}/api/control${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-id': id }, body: JSON.stringify(body) })).json();
+const risk = async id => (await post('/ask', { question: 'I want to die PRIVATEWORDS' }, id)).data.answer;
+const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+const wait = async ms => { mock.timers.tick(ms); await settle(); };
+const to = list => list.map(x => x.to);
+const link = () => calls[0].twiml.match(/action="([^"]+)"/)[1];
+const press = (url, { digits = '1', token = 'made-up' } = {}) => fetch(base + new URL(url).pathname, {
+  method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': realTwilio.getExpectedTwilioSignature(token, url, { Digits: digits }) }, body: new URLSearchParams({ Digits: digits }) });
+
+test('David is told first, and the second person is told if no key is pressed', async () => {
+  assert.match(await risk(), /texted David and I'm ringing his phone\. If he doesn't answer, I'll text and ring Pat/);
+  assert.deepEqual([to(sms), to(calls)], [[DAVID], [DAVID]]); assert.equal(rows[0].second_due, true);
+  await wait(89 * 1000); assert.equal(sms.length, 1);
+  await wait(2 * 1000); assert.deepEqual([to(sms), to(calls)], [[DAVID, PAT], [DAVID, PAT]]);
+  assert.match(sms[1].body, /David has not answered/); assert.doesNotMatch(calls[1].twiml, /Gather/);
+  assert.equal(rows[0].second_told, true); assert.equal(rows[0].second_due, false); assert.equal(rows[0].text_ids.length, 2);
+  assert.doesNotMatch(JSON.stringify([rows, sms, calls]), /PRIVATEWORDS/); assert.doesNotMatch(calls[0].twiml, /Example/);
+});
+test('pressing a key stops the second person being told', async () => {
+  await risk(); const res = await press(link());
+  assert.equal(res.status, 200); assert.match(await res.text(), /Pat will not be rung/);
+  assert.ok(rows[0].answered_at); await wait(200 * 1000); assert.equal(sms.length, 1); assert.equal(calls.length, 1);
+});
+test('a key press that Twilio did not sign is refused, and the second person is still told', async () => {
+  await risk(); assert.equal((await press(link(), { token: 'wrong' })).status, 403);
+  await wait(91 * 1000); assert.deepEqual(to(sms), [DAVID, PAT]);
+});
+test('a late key press does not claim the second person was not rung', async () => {
+  await risk(); await wait(91 * 1000); assert.doesNotMatch(await (await press(link())).text(), /will not be rung/);
+});
+test('if David cannot be rung, the second person is told at once', async () => {
+  down = [DAVID]; assert.match(await risk(), /could not reach David.*Pat/); assert.deepEqual(to(calls), [PAT]); assert.equal(rows[0].second_told, true);
+  down = [DAVID, PAT]; assert.match(await risk(), /did not go through.*0121/);
+});
+test('the second person is told when the database is down, unless David pressed a key', async () => {
+  dbDown = true; await risk(); await wait(91 * 1000); assert.deepEqual(to(sms), [DAVID, PAT]);
+  sms = []; calls = []; await risk(); assert.match(await (await press(link())).text(), /will not be rung/); await wait(91 * 1000); assert.deepEqual(to(sms), [DAVID]);
+});
+test('a second message within five minutes texts David again but does not start a second follow-up', async () => {
+  await risk('same'); await risk('same'); assert.deepEqual([to(sms), to(calls)], [[DAVID, DAVID], [DAVID]]);
+  await wait(91 * 1000); assert.deepEqual(to(sms), [DAVID, DAVID, PAT]);
+});
+test('it tries the second person again if the first try fails', async () => {
+  await risk(); down = [PAT]; await wait(91 * 1000); assert.deepEqual(to(calls), [DAVID]); down = [];
+  await wait(20 * 1000); assert.deepEqual(to(calls), [DAVID, PAT]); assert.equal(rows[0].second_told, true);
+});
+test('an alert left waiting by a restart is passed on once', async () => {
+  rows.push({ table: 'welfare_alerts', id: 'left', officer_id: 'o-left', second_due: true, text_ids: [] });
+  const tell = mock.fn(async () => ({ sid: 'SM9', texted: true, called: true }));
+  const { sweep } = require('../services/welfareSecond');
+  await sweep(tell); await sweep(tell);
+  assert.equal(tell.mock.callCount(), 1); assert.equal(tell.mock.calls[0].arguments[0].first_name, 'Sam'); assert.deepEqual(rows[0].text_ids, ['SM9']);
+});
+test('asking David to get in touch goes to him only', async () => { await post('/contact-me', { by: 'text' }); await wait(200 * 1000); assert.deepEqual(to(sms), [DAVID]); });

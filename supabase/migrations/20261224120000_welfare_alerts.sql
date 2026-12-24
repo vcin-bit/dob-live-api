@@ -7,11 +7,14 @@ create table if not exists public.welfare_alerts (
   kind        text not null check (kind in ('risk', 'contact')),
   texted      boolean not null,
   called      boolean not null,
-  second_told boolean,                       -- null when no second person is set up
+  second_told boolean,                       -- null when no second person was needed
+  second_due  boolean not null default false, -- waiting to see whether David presses a key on his call
+  answered_at timestamptz,                   -- when he pressed it
   text_ids    text[] not null default '{}',  -- Twilio's ids, until the wording has been wiped there
   created_at  timestamptz not null default now()
 );
 create index if not exists welfare_alerts_created_at on public.welfare_alerts (created_at);
+create index if not exists welfare_alerts_second_due on public.welfare_alerts (created_at) where second_due;
 
 -- What is left after 6 months: how many in a quarter, with no names.
 create table if not exists public.welfare_totals (

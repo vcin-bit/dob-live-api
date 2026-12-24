@@ -4,9 +4,9 @@ import { api } from '../lib/api';
 
 const OFFICE_PHONE = import.meta.env.VITE_OFFICE_PHONE || '0121 751 9038';
 
-// Sam is an AI, and his face is computer-made. Always show the face with SamName, which carries the AI label.
+// Sam is an AI, so his picture is a drawing, not a person. Always show it with SamName, which carries the AI label.
 function SamFace({ size = 44 }) {
-  return <img src="/sam.jpg" alt="" width={size} height={size} style={{width:size,height:size,borderRadius:'50%',border:'2px solid #9cc3ff',objectFit:'cover',flexShrink:0,boxSizing:'border-box'}} />;
+  return <img src="/sam.svg" alt="" width={size} height={size} style={{width:size,height:size,borderRadius:'50%',border:'2px solid #9cc3ff',objectFit:'cover',flexShrink:0,boxSizing:'border-box'}} />;
 }
 
 function SamName({ size = '1rem', children }) {
