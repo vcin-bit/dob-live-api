@@ -118,15 +118,20 @@ function LogEntryScreen({ user, site, shift }) {
   const vcin = vcinAnswer?.reg === vehicleReg ? vcinAnswer.result : null;
   const [reportSaved, setReportSaved] = useState(false);
   const vcinCheck = useRef(null);
+  const onScreen = useRef(true);
+  useEffect(() => { onScreen.current = true; return () => { onScreen.current = false; }; }, []);
   function checkVcin(again) {
     if (vehicleReg.length < 2) return Promise.resolve(null);
     if (vcinCheck.current?.reg === vehicleReg && !again) return vcinCheck.current.answer;
     const reg = vehicleReg;
-    setVcinAnswer({ reg, result: { status: 'checking' } });
     const check = { reg };
+    // Show nothing for a moment: a box appearing as they leave the plate box would move the
+    // Submit button from under their finger.
+    const settle = new Promise(resolve => setTimeout(resolve, again ? 0 : 400));
+    settle.then(() => { if (vcinCheck.current === check && !check.done) setVcinAnswer({ reg, result: { status: 'checking' } }); });
     check.answer = api.vehicleWatch.vcin(vehicleReg)
       .catch(() => ({ status: 'unavailable' }))
-      .then(r => { const result = r || { status: 'unavailable' }; if (vcinCheck.current === check) setVcinAnswer({ reg, result }); return result; });
+      .then(async r => { const result = r || { status: 'unavailable' }; await settle; check.done = true; if (vcinCheck.current === check) setVcinAnswer({ reg, result }); return result; });
     vcinCheck.current = check;
     return check.answer;
   }
@@ -563,7 +568,8 @@ function LogEntryScreen({ user, site, shift }) {
           });
           if (vcinPending) {
             setReportSaved(true);
-            if (needsShowing(await vcinPending)) return;
+            // They may have pressed DONE and opened another screen while VCIN was answering
+            if (needsShowing(await vcinPending) || !onScreen.current) return;
           }
           navigate('/', { state: { message: 'Vehicle report submitted' } });
         } catch (e) { setError(e.message); }
