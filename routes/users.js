@@ -2,6 +2,23 @@ const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { ownLicence } = require('../lib/ownLicence');
+const { sendEmail } = require('../services/notifications');
+
+const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Someone in the office must check what an officer typed. The number itself stays out of the email.
+async function askOfficeToCheckLicence(user) {
+  try {
+    const name = `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'An officer';
+    const sent = await sendEmail({
+      to: OFFICE_EMAIL,
+      subject: `Please check: ${name.replace(/[\r\n]+/g, ' ')} added their SIA licence`,
+      html: `<p>${esc(name)} added their SIA licence in DOB Live. Please check it on the SIA register.</p><p>If it is wrong, change it in DOB Live under Team, then Edit.</p>`,
+    });
+    if (!sent) console.error('[users] Licence check email not sent');
+  } catch { console.error('[users] Licence check email not sent'); }
+}
 
 // GET /api/users/me — current user profile
 router.get('/me', authenticate, async (req, res, next) => {
@@ -42,6 +59,7 @@ router.patch('/me', authenticate, async (req, res, next) => {
       .single();
 
     if (error) throw error;
+    if ('sia_licence_number' in updates || 'sia_expiry_date' in updates) askOfficeToCheckLicence(data);
     res.json({ data });
   } catch (err) { next(err); }
 });

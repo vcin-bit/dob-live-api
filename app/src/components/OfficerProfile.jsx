@@ -1,9 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useUser, useClerk } from '@clerk/clerk-react';
 import { api } from '../lib/api';
 
 const SIA_TYPES = ['Security Guarding','Door Supervisor','CCTV Operator','Close Protection','Vehicle Immobiliser','Key Holding'];
+
+const formFor = user => ({
+  sia_licence_number: '',
+  sia_expiry_date: '',
+  first_name: user?.first_name || '',
+  last_name:  user?.last_name  || '',
+  phone:      user?.phone      || '',
+  sia_licence_type:    user?.sia_licence_type || '',
+  sia_licence_type_2:  user?.sia_licence_type_2 || '',
+  sia_licence_number_2: user?.sia_licence_number_2 || '',
+  sia_expiry_date_2:   user?.sia_expiry_date_2 ? user.sia_expiry_date_2.split('T')[0] : '',
+});
 
 export default function OfficerProfile({ user }) {
   const { user: clerkUser } = useUser();
@@ -15,17 +27,18 @@ export default function OfficerProfile({ user }) {
   // The main licence can be filled in once. After that only a manager can change it.
   const numberLocked = /^\d{16}$/.test(saved?.sia_licence_number || '');
   const expiryLocked = !!saved?.sia_expiry_date;
-  const [form, setForm] = useState({
-    sia_licence_number: '',
-    sia_expiry_date: '',
-    first_name: user?.first_name || '',
-    last_name:  user?.last_name  || '',
-    phone:      user?.phone      || '',
-    sia_licence_type:    user?.sia_licence_type || '',
-    sia_licence_type_2:  user?.sia_licence_type_2 || '',
-    sia_licence_number_2: user?.sia_licence_number_2 || '',
-    sia_expiry_date_2:   user?.sia_expiry_date_2 ? user.sia_expiry_date_2.split('T')[0] : '',
-  });
+  const [form, setForm] = useState(() => formFor(user));
+  const edited = useRef(new Set());
+  // The details passed in are from when the app opened, so read them again. Keep anything already typed.
+  useEffect(() => {
+    let open = true;
+    api.users.me().then(res => {
+      if (!open || !res?.data) return;
+      setSaved(res.data);
+      setForm(p => Object.fromEntries(Object.entries(formFor(res.data)).map(([k, v]) => [k, edited.current.has(k) ? p[k] : v])));
+    }).catch(() => {});
+    return () => { open = false; };
+  }, []);
   const [pwForm, setPwForm] = useState({ current: '', newPw: '', confirm: '' });
   const [changingPw, setChangingPw] = useState(false);
 
@@ -59,7 +72,7 @@ export default function OfficerProfile({ user }) {
     finally { setSaving(false); }
   }
 
-  const f = (k, v) => setForm(p => ({...p, [k]: v}));
+  const f = (k, v) => { edited.current.add(k); setForm(p => ({...p, [k]: v})); };
   const inp = { width:'100%', background:'rgba(255,255,255,0.05)', border:'1.5px solid rgba(255,255,255,0.1)', borderRadius:'8px', padding:'11px 12px', fontSize:'14px', color:'#fff', boxSizing:'border-box', fontFamily:'inherit' };
   const lbl = { fontSize:'9px', fontWeight:700, color:'rgba(255,255,255,0.35)', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:'5px', display:'block' };
   const sectionStyle = { marginBottom:'16px', padding:'12px', background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:'8px' };
