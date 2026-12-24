@@ -110,7 +110,7 @@ function SamTodo({ open: startOpen }) {
   if (!items.length) return null;
   if (!left) return !startOpen ? null : (
     <div style={{background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'12px',padding:'0.75rem',flexShrink:0,fontSize:'0.8125rem',lineHeight:1.5,color:'rgba(255,255,255,0.75)'}}>
-      That's everything we need from you. The office will tell you when your checks are finished.
+      That's everything on this list. The office will tell you when your checks are finished.
     </div>
   );
 

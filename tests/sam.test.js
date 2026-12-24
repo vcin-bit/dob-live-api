@@ -36,6 +36,7 @@ stub('../services/notifications', { sendSms: async () => {}, sendEmail: async ()
 let server, base;
 before(async () => {
   const app = express();
+  app.use('/docs', require('../routes/controlled-documents'));
   app.use(require('../routes/control'));
   app.use((err, req, res, next) => res.status(500).json({ error: 'failed' }));
   server = http.createServer(app);
@@ -91,4 +92,17 @@ test('a failed look-up is an error, not a list of things not done', async () => 
 test('managers get no list', async () => {
   user.role = 'FD';
   assert.deepEqual((await todo()).body, { data: [] });
+});
+
+test('a licence past its end date goes back to to do', async () => {
+  Object.assign(user, { sia_licence_number: 'x', sia_expiry_date: hour(-48).slice(0, 10) });
+  db.officer_hr.push({ user_id: 'o-1', sia_front_path: 'p', sia_back_path: 'p' });
+  assert.equal(states((await todo()).body).sia, 'todo');
+  user.sia_expiry_date = hour(48).slice(0, 10);
+  assert.equal(states((await todo()).body).sia, 'received');
+});
+
+test('the policies list remembers what this officer acknowledged, not what others did', async () => {
+  const { data } = await (await fetch(`${base}/docs?audience=Officer&status=Approved`)).json();
+  assert.deepEqual(data.map(d => [d.id, d.acknowledged_by_me]), [['d-1', true], ['d-2', false]]);
 });

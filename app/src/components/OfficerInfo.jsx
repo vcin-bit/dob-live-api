@@ -121,7 +121,7 @@ function OfficerPoliciesScreen({ user }) {
       api.controlledDocs.list({ audience: 'Officer', status: 'Approved' }).catch(() => ({ data: [] })),
     ]).then(([polRes, cdRes]) => {
       setSections(polRes.data?.sections || []);
-      setControlledDocs(cdRes.data || []);
+      setControlledDocs((cdRes.data || []).map(d => ({ ...d, _acked: !!d.acknowledged_by_me })));
       setLoading(false);
     });
   }, []);

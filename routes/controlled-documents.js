@@ -26,7 +26,12 @@ router.get('/', authenticate, async (req, res, next) => {
     if (status) query = query.eq('status', status);
     const { data, error } = await query;
     if (error) throw error;
-    res.json({ data });
+    // So the policies page still shows what this person has already read and acknowledged
+    const { data: mine, error: mineError } = await supabase
+      .from('controlled_document_acknowledgements').select('document_id').eq('user_id', req.user.id);
+    if (mineError) throw mineError;
+    const acked = new Set((mine || []).map(a => a.document_id));
+    res.json({ data: (data || []).map(d => ({ ...d, acknowledged_by_me: acked.has(d.id) })) });
   } catch (err) { next(err); }
 });
 

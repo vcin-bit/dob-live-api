@@ -105,6 +105,7 @@ async function officerTodo(user) {
   const done = ok => ok ? 'done' : 'todo', received = ok => ok ? 'received' : 'todo';
 
   const acked = new Set((acks || []).map(a => a.document_id));
+  const siaInDate = user.sia_expiry_date && String(user.sia_expiry_date).slice(0, 10) >= now.toISOString().slice(0, 10);
   // Only for someone who has not worked a shift yet
   const note = worked?.length ? null : 'A person must check this before your first shift.';
   const unread = (docs || []).filter(d => !acked.has(d.id)).length;
@@ -112,7 +113,7 @@ async function officerTodo(user) {
     item('phone', 'Your mobile number', done(user.phone), 'Tap Profile and add your mobile number, so we can reach you.', '/profile'),
     item('address', 'Your home address', done(hr.address_line_1 && hr.postcode), 'Open the HR section, then the Personal tab.', '/hr'),
     item('next_of_kin', 'Your next of kin', done(hr.nok_name && hr.nok_phone), 'Open the HR section, then the Next of Kin tab.', '/hr'),
-    item('sia', 'Your SIA licence', received(user.sia_licence_number && user.sia_expiry_date && hr.sia_front_path && hr.sia_back_path), 'Add your licence number and end date under Profile. Then add photos of the front and back in the HR section, under Documents.', '/hr', note),
+    item('sia', 'Your SIA licence', received(user.sia_licence_number && siaInDate && hr.sia_front_path && hr.sia_back_path), 'Add your licence number and end date under Profile. The licence must be in date. Then add photos of the front and back in the HR section, under Documents.', '/hr', note),
     item('right_to_work', 'Your right to work document', received(hr.right_to_work_status || hr.right_to_work_doc_path), 'Open the HR section, then Documents, then Right to Work. Someone from the office must also check it with you.', '/hr', note),
     item('pins', 'Your Safe PIN and Duress PIN', done(user.safe_pin && user.duress_pin), 'Tap Profile, go to Check Call PINs and set two different numbers.', '/profile'),
   ];
