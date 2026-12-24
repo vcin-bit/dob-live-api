@@ -198,7 +198,7 @@ router.post('/cron-check', async (req, res) => {
   try {
     const twilio = getTwilio();
     const now = new Date();
-    const results = { checked: 0, alerts: 0, details: [] };
+    const results = { checked: 0, overdue: 0, alerts: 0 }; // counts only
 
     const { data: activeShifts } = await supabase
       .from('shifts')
@@ -247,7 +247,7 @@ router.post('/cron-check', async (req, res) => {
 
       const minsOverdue = Math.floor(minsSinceLastCheck - 60);
 
-      results.details.push({ officer: officerName, site: siteName, minsOverdue, level, lastCheckTime: lastCheckTime.toISOString() });
+      results.overdue++;
 
       // Level 0 → 1: SMS to officer (at +5 mins)
       if (minsOverdue >= 5 && level < 1 && twilio && officerPhone) {
@@ -323,7 +323,7 @@ router.post('/cron-check', async (req, res) => {
     }
 
     res.json(results);
-  } catch (err) { console.error('Cron check error:', err); res.status(500).json({ error: err.message }); }
+  } catch (err) { console.error('Cron check error:', err); res.status(500).json({ error: 'failed' }); }
 });
 
 // POST /api/escalation/test — temporary test endpoint
