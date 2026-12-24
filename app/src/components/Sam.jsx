@@ -87,18 +87,27 @@ function SamHelp() {
   );
 }
 
-// ── The officer's own to-do list ─────────────────────────────────────────────
-// Open by default off duty. On duty it stays folded, so nobody is chased during a shift.
+// ── One small thing at a time ────────────────────────────────────────────────
+// Off duty, Sam offers one thing, and the next only when the officer is ready. On duty the card stays folded,
+// so nobody is chased during a shift. The full list is there for anyone who asks to see it.
 const STATE = {
   done:     { mark: '✓', text: 'Done', color: '#4ade80' },
   received: { mark: '✓', text: 'Received', color: '#fbbf24' },
-  todo:     { mark: '', text: 'To do', color: '#9cc3ff' },
+  todo:     { mark: '', text: 'When ready', color: '#9cc3ff' },
 };
+const cardStyle = {background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'12px',padding:'0.75rem',flexShrink:0,fontSize:'0.875rem',lineHeight:1.5,color:'rgba(255,255,255,0.8)'};
+const goStyle = {display:'inline-block',padding:'0.625rem 0.875rem',background:'#1a52a8',border:'none',color:'#fff',borderRadius:'8px',textDecoration:'none',fontWeight:700,fontSize:'0.8125rem',cursor:'pointer',fontFamily:'inherit'};
+const quietStyle = {...goStyle,background:'none',border:'1px solid rgba(255,255,255,0.2)',fontWeight:600};
 
-function SamTodo({ open: startOpen }) {
+function GoLink({ item }) {
+  if (!item.link) return null;
+  // The HR section is a separate page, not a screen inside the officer app
+  return item.link === '/hr' ? <a href="/hr" style={goStyle}>Let's do it</a> : <Link to={item.link} style={goStyle}>Let's do it</Link>;
+}
+
+function SamTodo({ offDuty, firstName }) {
   const [items, setItems] = useState([]);
-  const [open, setOpen] = useState(startOpen);
-  const [help, setHelp] = useState(null);
+  const [view, setView] = useState(offDuty ? 'one' : 'later'); // one | later | all
 
   useEffect(() => {
     let cancelled = false;
@@ -106,53 +115,119 @@ function SamTodo({ open: startOpen }) {
     return () => { cancelled = true; };
   }, []);
 
-  const left = items.filter(i => i.state === 'todo').length;
-  if (!items.length) return null;
-  if (!left) return !startOpen ? null : (
-    <div style={{background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'12px',padding:'0.75rem',flexShrink:0,fontSize:'0.8125rem',lineHeight:1.5,color:'rgba(255,255,255,0.75)'}}>
-      That's everything on this list. The office will tell you when your checks are finished.
+  const next = items.find(i => i.state === 'todo');
+  if (!items.length || (!next && !offDuty)) return null;
+
+  if (!next && view !== 'all') return (
+    <div style={cardStyle}>That's everything on this list, thank you. The office will tell you when your checks are finished.</div>
+  );
+
+  if (view === 'later') return (
+    <button type="button" onClick={() => setView('one')} style={{...cardStyle,display:'block',width:'100%',textAlign:'left',cursor:'pointer',fontFamily:'inherit'}}>
+      {offDuty ? "No problem, there's no rush. Tap here when you're ready." : 'One small thing for after your shift. No rush.'}
+    </button>
+  );
+
+  if (view === 'all') return (
+    <div style={cardStyle}>
+      <div style={{fontWeight:700,color:'#fff'}}>Your full list</div>
+      <div style={{fontSize:'0.8125rem',marginBottom:'0.375rem'}}>"Received" means someone at the office still has to check it.</div>
+      {items.map(i => (
+        <div key={i.key} style={{display:'flex',alignItems:'center',gap:'0.625rem',padding:'0.5rem 0',borderTop:'1px solid rgba(255,255,255,0.08)',color:'#fff'}}>
+          <span aria-hidden="true" style={{width:20,height:20,flexShrink:0,borderRadius:'50%',border:`2px solid ${STATE[i.state].color}`,color:STATE[i.state].color,display:'flex',alignItems:'center',justifyContent:'center',fontSize:'0.6875rem',fontWeight:800,boxSizing:'border-box'}}>{STATE[i.state].mark}</span>
+          <span style={{flex:1}}>{i.label}</span>
+          <span style={{fontSize:'0.75rem',fontWeight:700,color:STATE[i.state].color}}>{STATE[i.state].text}</span>
+        </div>
+      ))}
+      <button type="button" onClick={() => setView('one')} style={{...quietStyle,marginTop:'0.5rem'}}>Back</button>
     </div>
   );
 
   return (
-    <div style={{background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'12px',padding:'0.75rem',flexShrink:0}}>
-      <button onClick={() => setOpen(o => !o)} aria-expanded={open}
-        style={{display:'flex',justifyContent:'space-between',width:'100%',padding:0,background:'none',border:'none',color:'#fff',fontSize:'0.9375rem',fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>
-        <span>Your to-do list</span>
-        <span style={{color:'rgba(255,255,255,0.6)',fontWeight:500,fontSize:'0.8125rem'}}>{open ? `${items.length - left} of ${items.length} sent or done` : 'Show'}</span>
+    <div style={cardStyle}>
+      <div>Hi {firstName}, nothing to worry about. When you have a minute, here's one small thing:</div>
+      <div style={{fontWeight:700,color:'#fff',fontSize:'1rem',margin:'0.5rem 0 0.25rem'}}>{next.label}</div>
+      <div>{next.how}</div>
+      {next.note && <div style={{marginTop:'0.25rem',color:'#fbbf24'}}>{next.note}</div>}
+      <div style={{display:'flex',flexWrap:'wrap',gap:'0.5rem',marginTop:'0.75rem'}}>
+        <GoLink item={next} />
+        <button type="button" onClick={() => setView('later')} style={quietStyle}>Not now</button>
+        <button type="button" onClick={() => setView('all')} style={{...quietStyle,border:'none',color:'#9cc3ff'}}>See my full list</button>
+      </div>
+    </div>
+  );
+}
+
+// ── How are you doing? ───────────────────────────────────────────────────────
+// Numbers checked on nhs.uk, 24 December 2026.
+const linkStyle = {color:'#9cc3ff',fontWeight:700};
+function SupportNumbers() {
+  return (
+    <ul style={{listStyle:'none',margin:'0.5rem 0 0',padding:0,display:'flex',flexDirection:'column',gap:'0.5rem'}}>
+      <li>In danger now: call <a href="tel:999" style={linkStyle}>999</a></li>
+      <li>Someone to talk to, any time, free: Samaritans, <a href="tel:116123" style={linkStyle}>116 123</a></li>
+      <li>Prefer to text? Text SHOUT to <a href="sms:85258" style={linkStyle}>85258</a>, any time, free</li>
+      <li>Urgent help from the NHS: call <a href="tel:111" style={linkStyle}>111</a> and choose the mental health option</li>
+    </ul>
+  );
+}
+
+// Asks David to get in touch. Says it went only when the server says the text was accepted.
+function AskDavid({ firstName }) {
+  const [step, setStep] = useState('start'); // start | choose | sending | sent | failed
+
+  async function send(by) {
+    setStep('sending');
+    try { setStep((await api.control.contactMe(by)).told ? 'sent' : 'failed'); }
+    catch { setStep('failed'); }
+  }
+
+  if (step === 'sent') return <p role="status" style={{margin:'0.75rem 0 0'}}>I've texted David to ask. I didn't say why. I can't tell when he'll see it, so if you need someone now, please use a number above.</p>;
+  if (step === 'failed') return <p role="alert" style={{margin:'0.75rem 0 0'}}>That did not go through, so David has not been told. Please ring the office on <a href={`tel:${OFFICE_PHONE.replace(/\s/g, '')}`} style={linkStyle}>{OFFICE_PHONE}</a>.</p>;
+  if (step === 'start') return <button type="button" onClick={() => setStep('choose')} style={{...goStyle,marginTop:'0.75rem'}}>Ask David to get in touch</button>;
+  return (
+    <div style={{marginTop:'0.75rem'}}>
+      <div>I'll text David that {firstName} would like to hear from him. I won't say why. How would you like him to get in touch?</div>
+      <div style={{display:'flex',flexWrap:'wrap',gap:'0.5rem',marginTop:'0.5rem'}}>
+        <button type="button" disabled={step === 'sending'} onClick={() => send('text')} style={goStyle}>By text</button>
+        <button type="button" disabled={step === 'sending'} onClick={() => send('call')} style={goStyle}>By phone call</button>
+        <button type="button" disabled={step === 'sending'} onClick={() => setStep('start')} style={quietStyle}>Leave it</button>
+      </div>
+    </div>
+  );
+}
+
+// Fixed words, no AI. What is tapped here stays on the phone: it is not saved or sent.
+const FEELINGS = [
+  { key: 'good', label: 'Good', reply: 'Glad to hear it. Look after yourself, and get some proper rest after a long shift.' },
+  { key: 'soso', label: 'So-so', reply: "Thanks for being straight with me. Long shifts and nights can take it out of anyone. A chat can help, even about something small." },
+  { key: 'hard', label: 'Finding it hard', reply: "I'm sorry things are hard, and I'm glad you said so. I'm an AI, not a counsellor, but these people are good to talk to." },
+];
+
+function SamFeelings({ firstName }) {
+  const [open, setOpen] = useState(false);
+  const [feeling, setFeeling] = useState(null);
+  const chosen = FEELINGS.find(f => f.key === feeling);
+
+  return (
+    <div style={cardStyle}>
+      <button type="button" onClick={() => { setOpen(o => !o); setFeeling(null); }} aria-expanded={open}
+        style={{display:'flex',justifyContent:'space-between',width:'100%',padding:0,background:'none',border:'none',color:'#fff',fontSize:'0.9375rem',fontWeight:700,cursor:'pointer',fontFamily:'inherit',textAlign:'left'}}>
+        <span>How are you doing, {firstName}?</span><span aria-hidden="true">{open ? '−' : '+'}</span>
       </button>
       {open && (
-        <>
-          <div style={{fontSize:'0.8125rem',color:'rgba(255,255,255,0.6)',margin:'0.375rem 0 0.625rem',lineHeight:1.45}}>Tap one for help. "Received" means someone at the office still has to check it.</div>
-          {items.map(i => (
-            <div key={i.key} style={{borderTop:'1px solid rgba(255,255,255,0.08)'}}>
-              <button onClick={() => setHelp(h => h === i.key ? null : i.key)} aria-expanded={help === i.key}
-                style={{display:'flex',alignItems:'center',gap:'0.625rem',width:'100%',padding:'0.6875rem 0',background:'none',border:'none',color:'#fff',fontSize:'0.875rem',textAlign:'left',cursor:'pointer',fontFamily:'inherit'}}>
-                <span aria-hidden="true" style={{width:20,height:20,flexShrink:0,borderRadius:'50%',border:`2px solid ${STATE[i.state].color}`,color:STATE[i.state].color,display:'flex',alignItems:'center',justifyContent:'center',fontSize:'0.6875rem',fontWeight:800,boxSizing:'border-box'}}>{STATE[i.state].mark}</span>
-                <span style={{flex:1}}>{i.label}</span>
-                <span style={{fontSize:'0.75rem',fontWeight:700,color:STATE[i.state].color}}>{STATE[i.state].text}</span>
-              </button>
-              {help === i.key && (
-                <div style={{padding:'0 0 0.75rem 1.875rem',fontSize:'0.8125rem',lineHeight:1.5,color:'rgba(255,255,255,0.75)'}}>
-                  {i.state === 'received' ? 'We have received this. Someone at the office still has to check it.' : i.how}
-                  {i.note && <div style={{marginTop:'0.25rem',color:'#fbbf24'}}>{i.note}</div>}
-                  {i.link && i.state === 'todo' && (
-                    <div style={{marginTop:'0.5rem'}}>
-                      {i.link === '/hr'
-                        ? <a href="/hr" style={goStyle}>Open the HR section</a>
-                        : <Link to={i.link} style={goStyle}>Take me there</Link>}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </>
+        <div style={{marginTop:'0.5rem'}}>
+          <div>What you tap here is not saved, and nobody is told unless you ask me to.</div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:'0.5rem',margin:'0.625rem 0'}}>
+            {FEELINGS.map(f => <button key={f.key} type="button" aria-pressed={feeling === f.key} onClick={() => setFeeling(f.key)} style={feeling === f.key ? goStyle : quietStyle}>{f.label}</button>)}
+          </div>
+          {chosen && <p role="status" style={{margin:'0 0 0.5rem',color:'#fff'}}>{chosen.reply}</p>}
+          <SupportNumbers />
+          <AskDavid firstName={firstName} />
+        </div>
       )}
     </div>
   );
 }
 
-const goStyle = { display:'inline-block', padding:'0.5rem 0.875rem', background:'#1a52a8', color:'#fff', borderRadius:'8px', textDecoration:'none', fontWeight:700, fontSize:'0.8125rem' };
-
-export { SamFace, SamName, SamHelp, SamTodo };
+export { SamFace, SamName, SamHelp, SamTodo, SamFeelings, SupportNumbers, AskDavid };

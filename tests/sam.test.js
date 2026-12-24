@@ -50,7 +50,7 @@ beforeEach(() => {
   user = { id: 'o-1', company_id: 'co-1', role: 'OFFICER', first_name: 'Alex' };
   db = {
     officer_hr: [{ user_id: 'o-2', nok_name: 'OTHERPERSON', nok_phone: '1', address_line_1: 'x', postcode: 'x', ni_number: 'x', right_to_work_status: 'x' }],
-    controlled_documents: ['d-1', 'd-2'].map(id => ({ id, company_id: 'co-1', audience: 'Officer', status: 'Approved', is_current: true })),
+    controlled_documents: ['d-1', 'd-2'].map(id => ({ id, title: `Title ${id}`, company_id: 'co-1', audience: 'Officer', status: 'Approved', is_current: true })),
     controlled_document_acknowledgements: [{ document_id: 'd-1', user_id: 'o-1' }, { document_id: 'd-2', user_id: 'o-2' }],
     shifts: [], site_assignment_instructions: [{ id: 'ai-1', site_id: 's-1', company_id: 'co-1', status: 'published', revision: 2 }], site_ai_declarations: [],
   };
@@ -61,7 +61,7 @@ const states = body => Object.fromEntries(body.data.map(i => [i.key, i.state]));
 test('a new starter sees everything still to do, and nothing from another officer', async () => {
   const { body } = await todo(), s = states(body);
   for (const k of ['phone', 'address', 'next_of_kin', 'sia', 'right_to_work', 'pins', 'policies', 'pay']) assert.equal(s[k], 'todo', k);
-  assert.match(body.data.find(i => i.key === 'policies').label, /1 left/);
+  assert.match(body.data.find(i => i.key === 'policies').label, /One policy to read: Title d-2/);
   assert.equal(s.site_instructions, undefined);
   assert.equal(writes, 0);
 });

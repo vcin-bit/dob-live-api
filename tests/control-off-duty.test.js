@@ -9,7 +9,7 @@ function stub(path, exports) {
   require.cache[file] = { id: file, filename: file, loaded: true, exports };
 }
 
-let db, user, sms, emails, prompts, reply;
+let db, user, sms, emails, prompts, reply, sendOk;
 function from(table) {
   const tests = [];
   let inserted = null, head = false, single = false, limit = Infinity;
@@ -37,7 +37,7 @@ stub('../middleware/auth', {
   authenticate: (req, res, next) => { req.user = user; next(); },
   requireRole: () => (req, res, next) => next(),
 });
-stub('../services/notifications', { sendSms: async m => { sms.push(m); }, sendEmail: async m => { emails.push(m); } });
+stub('../services/notifications', { sendSms: async m => { sms.push(m); return sendOk; }, sendEmail: async m => { emails.push(m); return sendOk; } });
 stub('@anthropic-ai/sdk', class {
   messages = { create: async args => { prompts.push(args); if (reply instanceof Error) throw reply; return { content: [{ text: JSON.stringify(reply) }] }; } };
 });
@@ -54,7 +54,7 @@ before(async () => {
 });
 after(() => server.close());
 beforeEach(() => {
-  sms = []; emails = []; prompts = [];
+  sms = []; emails = []; prompts = []; sendOk = true;
   reply = { outcome: 'answered', answer: 'Open the My Roster tab.', source: 'Q&A' };
   user = { id: 'o-1', company_id: 'co-1', role: 'OFFICER', first_name: 'Sam', last_name: 'Example', phone: '1', email: 'sam@example.test' };
   db = {
@@ -173,4 +173,99 @@ test('the Urgent button rings before the AI is asked', async () => {
   reply = { get outcome() { textsWhenAsked = sms.length; return 'answered'; }, answer: 'ok' };
   await ask({ question: 'help', urgent: true });
   assert.equal(textsWhenAsked, 1); assert.equal(sms.length, 1);
+});
+
+// ── Wellbeing. PRIVATEWORDS stands for what the officer wrote ────────────────
+let logs;
+const realError = console.error;
+beforeEach(() => { logs = []; console.error = (...a) => logs.push(a.join(' ')); });
+after(() => { console.error = realError; });
+const kept = () => JSON.stringify([db.control_messages, db.welfare_alerts || [], sms, emails, logs]);
+
+const RISKY = ['I want to die', 'i dont wanna be here anymore', 'I don’t want to be here any more', 'thinking of killing myself', 'feeling sucidal', 'might top myself', 'kms', "everyone's better off without me", 'I cant go on', 'my mate says he is suicidal'];
+for (const [i, words] of RISKY.entries()) {
+  test(`risk to life, off duty: "${words}" texts David, keeps no words and is not sent to the AI`, async () => {
+    user.id = `o-risk-${i}`;
+    const r = await ask({ question: `${words} PRIVATEWORDS` });
+    assert.equal(r.status, 200); assert.equal(sms.length, 1); assert.equal(prompts.length, 0);
+    assert.match(sms[0].body, /WELFARE.*Sam Example/);
+    assert.match(r.body.data.answer, /999.*116 123.*texted David.*can't tell if he has seen it/);
+    assert.deepEqual([db.control_messages.length, db.welfare_alerts.length, db.welfare_alerts[0].texted, db.welfare_alerts[0].called], [0, 1, true, false]);
+    assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+  });
+}
+test('risk to life: over the limit, or spotted only by the AI, still texts David', async () => {
+  for (let i = 0; i < 30; i++) db.control_messages.push({ officer_id: 'o-1', outcome: 'answered', created_at: new Date().toISOString() });
+  assert.equal((await ask({ question: 'I want to end my life' })).status, 200); assert.equal(sms.length, 1);
+  user.id = 'o-ai'; reply = { outcome: 'risk', answer: 'AIWORDS' };
+  const r = await ask({ question: 'I have written my goodbyes PRIVATEWORDS' });
+  assert.equal(sms.length, 2); assert.match(r.body.data.answer, /116 123/);
+  assert.doesNotMatch(JSON.stringify(r.body) + kept(), /AIWORDS/); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+});
+test('risk to life with the Urgent button or a danger word goes out as urgent, details included', async () => {
+  user.id = 'o-both';
+  const r = await ask({ question: 'he has a knife and says he will kill himself, I want to die', urgent: true });
+  assert.match(sms[0].body, /URGENT.*knife/); assert.equal(r.body.data.outcome, 'urgent'); assert.match(r.body.data.answer, /999.*116 123/);
+});
+test('welfare call: rings even straight after an urgent call, gives no name, and a failed call or text is not hidden', async () => {
+  user.id = 'o-welfare';
+  const calls = []; let refuse = false;
+  stub('twilio', () => ({ calls: { create: async c => { if (refuse) throw new Error('refused'); calls.push(c.twiml); } } }));
+  process.env.TWILIO_ACCOUNT_SID = 'made-up'; process.env.TWILIO_AUTH_TOKEN = 'made-up';
+  try {
+    await ask({ question: 'help', urgent: true });
+    let r = await ask({ question: 'I want to die PRIVATEWORDS' });
+    assert.equal(calls.length, 2); assert.doesNotMatch(calls[1], /Example|PRIVATEWORDS/);
+    assert.match(r.body.data.answer, /texted David and I'm ringing/);
+    user.id = 'o-welfare-2'; refuse = true;
+    r = await ask({ question: 'I want to die' });
+    assert.match(r.body.data.answer, /I've texted David\./); assert.doesNotMatch(r.body.data.answer, /ringing his/);
+    user.id = 'o-welfare-3'; sendOk = false;
+    r = await ask({ question: 'I want to die' });
+    assert.match(r.body.data.answer, /999.*116 123.*did not go through.*0121/);
+    assert.deepEqual(db.welfare_alerts.map(a => [a.texted, a.called]), [[true, true], [true, false], [false, false]]);
+  } finally { delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; }
+});
+test('how someone feels: fixed reply, nothing kept, and the AI listens out for the next half hour', async () => {
+  user.id = 'o-low';
+  let r = await ask({ question: 'I am stressed and not coping PRIVATEWORDS' });
+  assert.equal(r.body.data.outcome, 'wellbeing'); assert.equal(r.body.data.support, true); assert.equal(prompts.length, 0);
+  assert.equal(kept(), '[[],[],[],[],[]]');
+  reply = { outcome: 'wellbeing', answer: 'AIWORDS' };
+  r = await ask({ question: 'it is all too much PRIVATEWORDS' });
+  assert.match(prompts[0].system, /finding things hard/); assert.doesNotMatch(JSON.stringify(r.body), /AIWORDS/);
+  assert.equal(kept(), '[[],[],[],[],[]]');
+  user.id = 'o-fine'; reply = { outcome: 'answered', answer: 'x' };
+  await ask({ question: 'How do I see my rota?' }); assert.doesNotMatch(prompts.at(-1).system, /half hour this officer/);
+});
+test('AI down: nothing the officer wrote is saved, emailed or logged, and support is shown', async () => {
+  reply = Object.assign(new Error('bad reply PRIVATEWORDS'), { status: 500 });
+  const r = await ask({ question: 'things are bad at home PRIVATEWORDS' });
+  assert.equal(r.body.data.support, true); assert.match(r.body.data.answer, /not sent it to anyone.*0121/);
+  assert.equal(emails.length, 0); assert.equal(db.control_messages.length, 0); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+});
+test('Sam only says David was told when the message was accepted', async () => {
+  reply = { outcome: 'office', answer: 'I am emailing David.' };
+  assert.equal((await ask({ question: 'swap my shift' })).body.data.told, true);
+  sendOk = false;
+  let r = (await ask({ question: 'swap my shift' })).body.data;
+  assert.equal(r.told, false); assert.match(r.answer, /did not go through.*0121/);
+  r = (await ask({ question: 'help', urgent: true })).body.data;
+  assert.equal(r.told, false); assert.match(r.answer, /999.*did not go through.*0121/);
+});
+test('asking David to get in touch says who, not why, once in ten minutes, and is honest if it fails', async () => {
+  const contact = async () => (await fetch(`${base}/contact-me`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ by: 'call', reason: 'PRIVATEWORDS' }) })).json();
+  sendOk = false; assert.deepEqual(await contact(), { told: false });
+  sendOk = true; assert.deepEqual(await contact(), { told: true }); assert.deepEqual(await contact(), { told: true });
+  assert.equal(sms.length, 2); assert.match(sms[1].body, /Sam Example would like a call/);
+  assert.equal(db.control_messages.length, 0); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+  user.role = 'FD'; assert.equal((await fetch(`${base}/contact-me`, { method: 'POST' })).status, 403);
+});
+test('everyday words do not set anything off', async () => {
+  for (const question of ['I cut my hair, is that ok with uniform', 'this gate is killing me', 'can I end my shift early', 'the lift had a breakdown of the door', 'struggling to open the gate']) await ask({ question });
+  assert.equal(sms.length, 0);
+});
+test('one small reminder at a time', async () => {
+  user.phone = null;
+  assert.equal((await ask({ question: 'How do I see my rota?' })).body.data.reminders.length, 1);
 });

@@ -540,6 +540,7 @@ export const api = {
   control: {
     status: (siteId) => request(`/api/control/status${siteId ? `?site_id=${siteId}` : ''}`),
     todo: () => request('/api/control/todo'),
+    contactMe: (by) => request('/api/control/contact-me', { method: 'POST', body: JSON.stringify({ by }) }),
     history: (siteId) => request(`/api/control/history${siteId ? `?site_id=${siteId}` : ''}`),
     ask: (siteId, question, urgent) => request('/api/control/ask', { method: 'POST', body: JSON.stringify({ site_id: siteId, question, urgent }), timeout: 45000 }),
     qaList: () => request('/api/control/qa'),

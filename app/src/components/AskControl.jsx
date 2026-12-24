@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { SamFace, SamName, SamTodo } from './Sam';
+import { SamFace, SamName, SamTodo, SamFeelings, SupportNumbers, AskDavid } from './Sam';
 
 // Button for Sam, the AI assistant that answers Ask Control. On the home screen it shows only at sites where it is switched on.
 // With offDuty it is shown before going on duty, and is not about any site.
@@ -31,11 +31,6 @@ function AskControlTile({ site, offDuty }) {
   );
 }
 
-const OUTCOME_NOTE = {
-  office: 'Passed to the office. They will come back to you.',
-  failed: 'Passed to the office. They will come back to you.',
-  urgent: 'The duty manager is being called and texted now.',
-};
 
 // The officer's chat with the control room. Type a question or hold the microphone and speak.
 function AskControlScreen({ user, site, offDuty }) {
@@ -68,7 +63,7 @@ function AskControlScreen({ user, site, offDuty }) {
       const res = await api.control.ask(offDuty ? undefined : site.id, question, urgent === true);
       setMessages(prev => [...prev, res.data]);
       setText('');
-    } catch (e) { setError(e.details?.message || 'Could not reach Control. If it is urgent, call your manager.'); }
+    } catch (e) { setError(e.details?.message || 'That did not go through, and nobody has been told. If anyone is in danger, call 999. If it cannot wait, ring the office on 0121 751 9038.'); }
     finally { setSending(false); }
   }
 
@@ -96,7 +91,7 @@ function AskControlScreen({ user, site, offDuty }) {
           <SamFace size={48} />
           <div>
             <SamName size="1.0625rem">Sam</SamName>
-            <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.4)'}}>Ask Control · {offDuty ? 'Off duty' : site.name}</div>
+            <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.4)'}}>I'm an AI. If I can't sort it, I let David know.</div>
           </div>
         </div>
         <button onClick={() => navigate('/')} style={{background:'none',border:'none',color:'rgba(255,255,255,0.4)',fontSize:'0.8125rem',cursor:'pointer'}}>Close</button>
@@ -104,16 +99,18 @@ function AskControlScreen({ user, site, offDuty }) {
 
       <div style={{padding:'0.625rem 0.75rem',background:'rgba(239,68,68,0.12)',border:'1px solid rgba(239,68,68,0.35)',borderRadius:'8px',fontSize:'0.75rem',fontWeight:600,color:'#fca5a5',marginBottom:'0.625rem'}}>
         In danger, or a crime or fire in progress? Call 999 first.
-        <div style={{fontWeight:400,marginTop:'0.25rem',color:'rgba(255,255,255,0.55)'}}>Replies here are automatic. Nobody is watching this chat.</div>
+        <div style={{fontWeight:400,marginTop:'0.25rem',color:'rgba(255,255,255,0.7)'}}>Need to talk to someone? Samaritans, free, any time: <a href="tel:116123" style={{color:'#fff',fontWeight:700}}>116 123</a>. Replies here are automatic. Nobody is watching this chat.</div>
       </div>
 
       <div style={{flex:1,overflowY:'auto',display:'flex',flexDirection:'column',gap:'0.625rem',paddingBottom:'0.5rem'}}>
-        <SamTodo open={!!offDuty} />
+        <SamTodo offDuty={!!offDuty} firstName={user.first_name} />
+        <SamFeelings firstName={user.first_name} />
         {messages.length === 0 && !sending && (
-          <div style={{textAlign:'center',padding:'1.5rem 0.5rem',color:'rgba(255,255,255,0.35)',fontSize:'0.8125rem',lineHeight:1.6}}>
+          <div style={{textAlign:'center',padding:'0.75rem 0.5rem',color:'rgba(255,255,255,0.6)',fontSize:'0.8125rem',lineHeight:1.6}}>
             {offDuty
-              ? `Hi ${user.first_name}, I'm Sam. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I do not have the answer, I email it to the office. For questions about a site, ask once you are on duty.`
-              : `Hi ${user.first_name}, I'm Sam. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I do not have the answer, I pass it to the office.`}
+              ? `Hi ${user.first_name}, I'm Sam. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I don't know, I email your question to David. For questions about a site, ask once you are on duty.`
+              : `Hi ${user.first_name}, I'm Sam. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I don't know, I email your question to David.`}
+            <div style={{marginTop:'0.625rem'}}>We don't save what you type about how you're feeling. An AI company's computer reads what you type so I can answer. I tell David if you ask me to, or if I think someone may be in danger.</div>
           </div>
         )}
         {messages.map((m, i) => (
@@ -122,12 +119,13 @@ function AskControlScreen({ user, site, offDuty }) {
             <div style={{alignSelf:'flex-start',maxWidth:'90%',padding:'0.625rem 0.75rem',background: m.outcome === 'urgent' ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.06)',border:`1px solid ${m.outcome === 'urgent' ? 'rgba(239,68,68,0.35)' : 'rgba(255,255,255,0.1)'}`,borderRadius:'12px 12px 12px 2px',fontSize:'0.875rem',lineHeight:1.55}}>
               <div style={{color:'rgba(255,255,255,0.85)',whiteSpace:'pre-wrap'}}>{m.answer}</div>
               {m.source && m.outcome === 'answered' && <div style={{marginTop:'0.375rem',fontSize:'0.6875rem',color:'#60a5fa'}}>From: {m.source}</div>}
-              {OUTCOME_NOTE[m.outcome] && <div style={{marginTop:'0.375rem',fontSize:'0.6875rem',fontWeight:600,color: m.outcome === 'urgent' ? '#fca5a5' : '#fbbf24'}}>{OUTCOME_NOTE[m.outcome]}</div>}
+              {m.outcome === 'office' && m.told && <div style={{marginTop:'0.375rem',fontSize:'0.75rem',fontWeight:600,color:'#fbbf24'}}>Emailed to David. He will come back to you.</div>}
+              {m.support && <div style={{color:'rgba(255,255,255,0.85)'}}><SupportNumbers /><AskDavid firstName={user.first_name} /></div>}
             </div>
             {(m.reminders || []).length > 0 && (
               <div style={{alignSelf:'flex-start',maxWidth:'90%',padding:'0.625rem 0.75rem',background:'rgba(245,158,11,0.08)',border:'1px solid rgba(245,158,11,0.25)',borderRadius:'12px 12px 12px 2px',fontSize:'0.8125rem',lineHeight:1.55,color:'rgba(255,255,255,0.75)'}}>
-                <div style={{fontWeight:600,color:'#fbbf24',marginBottom:'0.25rem'}}>While you are here, a few things to tidy up please:</div>
-                {m.reminders.map((r, j) => <div key={j} style={{marginTop:'0.25rem'}}>• {r}</div>)}
+                <div style={{fontWeight:600,color:'#fbbf24',marginBottom:'0.25rem'}}>When you have a quiet minute, one small thing:</div>
+                {m.reminders.map((r, j) => <div key={j} style={{marginTop:'0.25rem'}}>{r}</div>)}
                 <div style={{marginTop:'0.375rem'}}>Thank you.</div>
               </div>
             )}
@@ -152,7 +150,7 @@ function AskControlScreen({ user, site, offDuty }) {
         <div style={{display:'flex',flexDirection:'column',gap:'0.375rem',flexShrink:0}}>
           <button onClick={() => send(false)} disabled={sending || !text.trim()}
             style={{padding:'0.5rem 0.875rem',background:'#1a52a8',border:'none',borderRadius:'8px',color:'#fff',fontSize:'0.8125rem',fontWeight:700,cursor:'pointer',opacity: sending || !text.trim() ? 0.5 : 1}}>Send</button>
-          <button onClick={() => { if (window.confirm('Send this as URGENT? The duty manager will be called and texted straight away.')) send(true); }} disabled={sending || !text.trim()}
+          <button onClick={() => { if (window.confirm('Send this as URGENT? I will text and ring David straight away. If anyone is in danger, call 999 first.')) send(true); }} disabled={sending || !text.trim()}
             style={{padding:'0.375rem 0.5rem',background:'rgba(239,68,68,0.15)',border:'1px solid rgba(239,68,68,0.4)',borderRadius:'8px',color:'#fca5a5',fontSize:'0.6875rem',fontWeight:700,cursor:'pointer',opacity: sending || !text.trim() ? 0.5 : 1}}>Urgent</button>
         </div>
       </div>

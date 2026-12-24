@@ -114,6 +114,7 @@ function OfficerPoliciesScreen({ user }) {
   const [controlledDocs, setControlledDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewed, setViewed] = useState(new Set());
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -139,18 +140,27 @@ function OfficerPoliciesScreen({ user }) {
   }
 
   async function acknowledge(id) {
-    try { await api.controlledDocs.acknowledge(id); setControlledDocs(prev => prev.map(d => d.id === id ? { ...d, _acked: true } : d)); }
+    try { await api.controlledDocs.acknowledge(id); setControlledDocs(prev => prev.map(d => d.id === id ? { ...d, _acked: true, _justRead: true } : d)); }
     catch (e) { alert(e.message); }
   }
+
+  // One policy at a time, so nobody is faced with the whole pile. The one just read stays on screen until they ask for the next.
+  const next = controlledDocs.find(d => !d._acked);
+  const current = controlledDocs.find(d => d._justRead) || next;
+  const shown = showAll ? controlledDocs : current ? [current] : [];
+  const nextPlease = () => setControlledDocs(prev => prev.map(d => ({ ...d, _justRead: false })));
 
   return (
     <div style={{padding:'1rem',paddingBottom:'5rem'}}>
       <p style={{fontSize:'0.75rem',color:'rgba(255,255,255,0.4)',textTransform:'uppercase',letterSpacing:'0.06em',fontWeight:600,marginBottom:'0.875rem'}}>Company Policies & Documents</p>
+      {!loading && controlledDocs.length > 0 && !showAll && (
+        <p style={{fontSize:'0.9375rem',color:'rgba(255,255,255,0.8)',margin:'0 0 0.875rem',lineHeight:1.5}}>{current?._justRead ? "Thank you, that's one done." : current ? 'Just one for now. Take your time, there is no rush.' : "You're up to date with your policies. Thank you."}</p>
+      )}
       {loading ? <div style={{display:'flex',justifyContent:'center',padding:'2rem'}}><div className="spinner" style={{borderTopColor:'#fff',borderColor:'rgba(255,255,255,0.15)'}} /></div>
       : (
         <div style={{display:'flex',flexDirection:'column',gap:'0.875rem'}}>
           {/* Controlled docs requiring acknowledgement */}
-          {controlledDocs.map(d => (
+          {shown.map(d => (
             <div key={d.id} className="officer-card" style={{borderLeft: d._acked ? '3px solid #16a34a' : '3px solid #f59e0b'}}>
               <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start'}}>
                 <div>
@@ -172,8 +182,11 @@ function OfficerPoliciesScreen({ user }) {
             </div>
           ))}
 
+          {!showAll && current?._justRead && next && <button onClick={nextPlease} style={{padding:'0.75rem',background:'#1a52a8',border:'none',borderRadius:'8px',color:'#fff',fontSize:'0.875rem',fontWeight:700,cursor:'pointer'}}>I'm ready for another</button>}
+          {controlledDocs.length > 0 && <button onClick={() => setShowAll(a => !a)} style={{padding:'0.5rem',background:'none',border:'none',color:'#9cc3ff',fontSize:'0.8125rem',fontWeight:600,cursor:'pointer'}}>{showAll ? 'Show one at a time' : 'See all policies'}</button>}
+
           {/* Policy text sections + uploaded PDFs */}
-          {sections.map((sec, i) => (
+          {(showAll || controlledDocs.length === 0) && sections.map((sec, i) => (
             <div key={`pol-${i}`} className="officer-card">
               {sec.type === 'document' ? (
                 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
