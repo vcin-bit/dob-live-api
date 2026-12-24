@@ -168,7 +168,7 @@ function HRAuthenticated() {
     self_employment_declaration: false, self_employment_declaration_at: null,
     terms_accepted: false, terms_accepted_at: null,
   });
-  const [docs, setDocs] = useState({ sia_front:null, sia_back:null, dbs_certificate:null });
+  const [docs, setDocs] = useState({ sia_front:null, sia_back:null, dbs_certificate:null, right_to_work_doc:null });
   const [uploading, setUploading] = useState('');
   const fileRef = useRef(null);
   const [uploadTarget, setUploadTarget] = useState('');
@@ -208,7 +208,7 @@ function HRAuthenticated() {
             self_employment_declaration: hrRes.data.self_employment_declaration||false, self_employment_declaration_at: hrRes.data.self_employment_declaration_at||null,
             terms_accepted: hrRes.data.terms_accepted||false, terms_accepted_at: hrRes.data.terms_accepted_at||null,
           });
-          setDocs({ sia_front: hrRes.data.sia_front_path||null, sia_back: hrRes.data.sia_back_path||null, dbs_certificate: hrRes.data.dbs_certificate_path||null });
+          setDocs({ sia_front: hrRes.data.sia_front_path||null, sia_back: hrRes.data.sia_back_path||null, dbs_certificate: hrRes.data.dbs_certificate_path||null, right_to_work_doc: hrRes.data.right_to_work_doc_path||null });
           // If GDPR already accepted, skip welcome
           if (hrRes.data.gdpr_consent) setTab('home');
         }
@@ -346,6 +346,7 @@ function HRAuthenticated() {
     { label:'Date of birth', done: !!hr?.date_of_birth },
     { label:'NI number', done: !!hr?.ni_number },
     { label:'Bank details', done: !!hr?.bank_account_holder },
+    { label:'Right to work document', done: !!docs.right_to_work_doc || !!hr?.right_to_work_status },
     { label:'SIA licence (front)', done: !!docs.sia_front },
     { label:'SIA licence (back)', done: !!docs.sia_back },
     { label:'DBS certificate', done: !!docs.dbs_certificate },
@@ -503,7 +504,7 @@ function HRAuthenticated() {
               {[
                 { label:'Personal Details', desc:'Address, DOB, NI number', tab:'personal', color:'#1a52a8' },
                 { label:'Next of Kin', desc:'Emergency contact details', tab:'nok', color:'#dc2626' },
-                { label:'Documents', desc:'SIA licence, DBS certificate', tab:'documents', color:'#7c3aed' },
+                { label:'Documents', desc:'Right to work, SIA licence, DBS certificate', tab:'documents', color:'#7c3aed' },
                 { label:'Licence Details', desc:'SIA type, number, expiry', tab:'licence', color:'#0891b2' },
                 { label:'Data & Privacy', desc:'GDPR consent, your rights', tab:'privacy', color:'#059669' },
               ].map((a, i) => (
@@ -899,11 +900,13 @@ function HRAuthenticated() {
             </div>
 
             {createPortal(
-              <input ref={fileRef} type="file" accept="image/*,.pdf" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={handleUpload} />,
+              <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" style={{position:'absolute',top:0,left:0,width:'1px',height:'1px',opacity:0,pointerEvents:'none'}} onChange={handleUpload} />,
               document.body
             )}
 
             {[
+              // Once a manager has recorded the check, the copy must be kept, so it can only be viewed
+              { key:'right_to_work_doc', label:'Right to Work', desc:'British or Irish passport: a clear photo of the photo page. Anyone else: a screenshot or PDF showing your share code, which starts with W, from gov.uk/prove-right-to-work. We still need to see your original passport, or do a short video call, before your first shift.', icon:'🛂', locked: !!hr?.right_to_work_status },
               { key:'sia_front', label:'SIA Licence — Front', desc:'Clear photo of the front of your SIA badge showing your name, licence number, and type.', icon:'🪪' },
               { key:'sia_back', label:'SIA Licence — Back', desc:'Photo of the back of your SIA badge showing the barcode and expiry date.', icon:'🪪' },
               { key:'dbs_certificate', label:'DBS Certificate', desc:'Scan or photo of your Disclosure and Barring Service certificate.', icon:'📄' },
@@ -921,13 +924,13 @@ function HRAuthenticated() {
                     {docs[doc.key] && (
                       <>
                         <button onClick={() => viewDoc(doc.key)} style={S.docBtn}>View</button>
-                        <button onClick={() => deleteDoc(doc.key)} style={{...S.docBtn, color:'#dc2626', borderColor:'#fecaca'}}>Remove</button>
+                        {!doc.locked && <button onClick={() => deleteDoc(doc.key)} style={{...S.docBtn, color:'#dc2626', borderColor:'#fecaca'}}>Remove</button>}
                       </>
                     )}
-                    <button onClick={() => { setUploadTarget(doc.key); fileRef.current?.click(); }} disabled={uploading===doc.key}
+                    {!(doc.locked && docs[doc.key]) && <button onClick={() => { setUploadTarget(doc.key); fileRef.current?.click(); }} disabled={uploading===doc.key}
                       style={{...S.docBtn, background: docs[doc.key] ? '#fff' : '#1a52a8', color: docs[doc.key] ? '#374151' : '#fff', borderColor: docs[doc.key] ? '#d1d5db' : '#1a52a8'}}>
                       {uploading===doc.key ? 'Uploading...' : docs[doc.key] ? 'Replace' : 'Upload'}
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </div>
