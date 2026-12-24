@@ -1,158 +1,98 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { ArrowLeftIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 
-const LEVEL_LABELS = ['Not Started', 'Awareness', 'Developing', 'Established'];
-const LEVEL_COLORS = ['bg-gray-100 text-gray-600', 'bg-yellow-100 text-yellow-800', 'bg-blue-100 text-blue-800', 'bg-green-100 text-green-800'];
-const STATUS_LABELS = { not_started: 'Not Started', in_progress: 'In Progress', completed: 'Completed', needs_review: 'Needs Review' };
+const label = {display:'block',fontSize:'0.8125rem',fontWeight:600,margin:'0.75rem 0 0.25rem'};
 
-const ComplianceCriterionDetail = ({ user }) => {
-  const { criterionId } = useParams();
-  const [criterion, setCriterion] = useState(null);
-  const [indicators, setIndicators] = useState([]);
-  const [loading, setLoading] = useState(true);
+function Point({ point, onSaved }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    loadCriterion();
-  }, [criterionId]);
+  function edit() {
+    setForm({ met: point.met, proof_note: point.proof_note, proof_link: point.proof_link, extra_level: point.extra_level });
+    setError('');
+    setOpen(true);
+  }
 
-  const loadCriterion = async () => {
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
     try {
-      setLoading(true);
-      const res = await api.compliance.getCriteria(criterionId);
-      setCriterion(res.criterion);
-      setIndicators(res.indicators || []);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="spinner" style={{ borderTopColor: '#1a52a8' }} />
-      </div>
-    );
+      await api.compliance.updateIndicator(point.id, form);
+      await onSaved();
+      setOpen(false);
+    } catch (err) { setError(err.message); }
+    finally { setSaving(false); }
   }
 
-  if (error) {
-    return (
-      <div className="p-6">
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <p className="text-sm text-red-700">{error}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!criterion) return null;
-
-  const scored = indicators.filter(i => i.assessment && i.assessment.your_level > 0).length;
-  const completed = indicators.filter(i => i.assessment && (i.assessment.compliance_status === 'completed' || i.assessment.your_level >= 2)).length;
+  const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
+  const noProof = !form?.proof_note.trim() || !form?.proof_link.trim();
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Back link + header */}
-      <div>
-        <Link to="/compliance" className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800 mb-4">
-          <ArrowLeftIcon className="h-4 w-4 mr-1" />
-          Back to Dashboard
-        </Link>
-        <div className="bg-gradient-to-r from-blue-600 to-blue-700 rounded-lg p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-sm text-blue-200">Criterion {criterion.criterion_number}</div>
-              <h1 className="text-2xl font-bold mt-1">{criterion.criterion_name}</h1>
-              <p className="text-blue-100 mt-1">{criterion.description}</p>
-            </div>
-            <div className="text-right">
-              <div className="text-3xl font-bold">{completed}/{indicators.length}</div>
-              <div className="text-sm text-blue-100">indicators complete</div>
-            </div>
+    <div style={{background:'#fff',border:'1px solid #e5e7eb',borderRadius:'10px',padding:'1rem'}}>
+      <div style={{display:'flex',justifyContent:'space-between',gap:'1rem',alignItems:'flex-start'}}>
+        <div>
+          <div style={{fontWeight:600}}><span style={{color:'#1a52a8'}}>{point.indicator_code}</span> {point.indicator_text}</div>
+          <div style={{fontSize:'0.8125rem',fontWeight:600,marginTop:'0.25rem',color: point.met ? '#15803d' : '#4b5563'}}>
+            {point.met ? 'Met' : 'Not met yet'}{point.met && point.extra_level > 0 && `, extra level ${point.extra_level}`}
           </div>
         </div>
+        {!open && <button type="button" className="btn btn-ghost btn-sm" onClick={edit} aria-label={`Change ${point.indicator_code}`}>Change</button>}
       </div>
 
-      {/* Progress bar */}
-      <div className="bg-white rounded-lg border border-gray-200 p-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-gray-700">Progress</span>
-          <span className="text-sm text-gray-500">{scored} scored, {completed} complete, {indicators.length - scored} remaining</span>
-        </div>
-        <div className="w-full bg-gray-200 rounded-full h-3">
-          <div
-            className="h-3 rounded-full transition-all duration-500"
-            style={{
-              width: `${indicators.length > 0 ? Math.round((completed / indicators.length) * 100) : 0}%`,
-              backgroundColor: completed / indicators.length >= 0.9 ? '#10b981' : completed / indicators.length >= 0.6 ? '#f59e0b' : '#ef4444'
-            }}
-          />
-        </div>
+      {!open && point.proof_note && <p style={{fontSize:'0.875rem',margin:'0.5rem 0 0',whiteSpace:'pre-line'}}>{point.proof_note}</p>}
+      {!open && point.proof_link && <a href={point.proof_link} target="_blank" rel="noopener noreferrer" style={{fontSize:'0.875rem',color:'#1a52a8'}}>Open the proof</a>}
+      {!open && point.checked_by && <div style={{fontSize:'0.75rem',color:'#4b5563',marginTop:'0.375rem'}}>Last changed by {point.checked_by}, {new Date(`${point.checked_at}Z`).toLocaleDateString('en-GB', { timeZone: 'Europe/London' })}</div>}
+
+      {open && (
+        <form onSubmit={save}>
+          <label style={label} htmlFor={`note-${point.id}`}>What is the proof?</label>
+          <textarea id={`note-${point.id}`} className="input" rows={2} maxLength={2000} style={{width:'100%'}} value={form.proof_note} onChange={e => set('proof_note', e.target.value)} />
+          <p style={{fontSize:'0.75rem',color:'#4b5563',margin:'0.25rem 0 0'}}>Do not type officers' personal details here. Say where they are kept.</p>
+          <label style={label} htmlFor={`link-${point.id}`}>Link to it in Dropbox or DOB Live</label>
+          <input id={`link-${point.id}`} className="input" type="url" placeholder="https://www.dropbox.com/..." style={{width:'100%'}} value={form.proof_link} onChange={e => set('proof_link', e.target.value)} />
+          <label style={label} htmlFor={`level-${point.id}`}>Extra level (leave as none if not sure)</label>
+          <select id={`level-${point.id}`} className="input" value={form.extra_level} onChange={e => set('extra_level', Number(e.target.value))}>
+            <option value={0}>None</option><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option>
+          </select>
+          <label style={{display:'flex',gap:'0.5rem',alignItems:'center',margin:'0.875rem 0',fontWeight:600,opacity: noProof && !form.met ? 0.6 : 1}}>
+            <input type="checkbox" checked={form.met} disabled={noProof && !form.met} onChange={e => set('met', e.target.checked)} />
+            I have checked the proof and this point is met
+          </label>
+          {noProof && <p style={{fontSize:'0.8125rem',color:'#4b5563',marginTop:0}}>Add the note and the link first.</p>}
+          {error && <p role="alert" style={{fontSize:'0.875rem',color:'#b91c1c'}}>{error}</p>}
+          <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>{' '}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)} disabled={saving}>Cancel</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function ComplianceCriterionDetail() {
+  const { criterionId } = useParams();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  const load = () => api.compliance.getCriteria(criterionId).then(setData);
+  useEffect(() => { load().catch(err => setError(err.message)); }, [criterionId]);
+
+  if (error) return <div className="page-content" role="alert" style={{color:'#b91c1c'}}>Could not load these points: {error}</div>;
+  if (!data) return <div style={{display:'flex',justifyContent:'center',padding:'3rem'}}><div className="spinner" style={{borderTopColor:'#1a52a8'}} /></div>;
+
+  return (
+    <div className="page-content">
+      <Link to="/compliance" style={{color:'#1a52a8',fontSize:'0.875rem'}}>← All sections</Link>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'1rem',margin:'0.75rem 0 1rem'}}>
+        <h1 style={{fontSize:'1.375rem',fontWeight:700,margin:0}}>{data.criterion.criterion_number}. {data.criterion.criterion_name}</h1>
+        <div style={{fontWeight:700}}>{data.indicators.filter(p => p.met).length} of {data.indicators.length} met</div>
       </div>
-
-      {/* Indicators list */}
-      <div className="space-y-3">
-        {indicators.map(ind => {
-          const a = ind.assessment;
-          const level = a ? a.your_level : 0;
-          const status = a ? a.compliance_status : 'not_started';
-
-          return (
-            <div key={ind.id} className="bg-white rounded-lg border border-gray-200 p-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-sm font-bold text-blue-600 whitespace-nowrap">{ind.indicator_code}</span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${LEVEL_COLORS[level]}`}>
-                      L{level} — {LEVEL_LABELS[level]}
-                    </span>
-                  </div>
-                  <p className="text-sm text-gray-900 leading-relaxed">{ind.indicator_text}</p>
-
-                  {/* Evidence requirements */}
-                  {ind.evidence_requirements && ind.evidence_requirements.length > 0 && (
-                    <div className="mt-3">
-                      <div className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Evidence Required</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ind.evidence_requirements.map((req, i) => (
-                          <span key={i} className="inline-flex items-center px-2 py-0.5 rounded text-xs bg-gray-100 text-gray-700">
-                            {req}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Auto-collected notes */}
-                  {a && a.evidence_notes && (
-                    <div className="mt-3 bg-blue-50 border border-blue-100 rounded p-2">
-                      <div className="text-xs font-medium text-blue-700 mb-0.5">Auto-Collected Evidence</div>
-                      <p className="text-xs text-blue-600">{a.evidence_notes}</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Status icon */}
-                <div className="flex-shrink-0">
-                  {level >= 2 ? (
-                    <CheckCircleIcon className="h-6 w-6 text-green-500" />
-                  ) : level === 1 ? (
-                    <ExclamationTriangleIcon className="h-6 w-6 text-yellow-500" />
-                  ) : (
-                    <div className="h-6 w-6 rounded-full border-2 border-gray-300" />
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div style={{display:'flex',flexDirection:'column',gap:'0.75rem'}}>
+        {data.indicators.map(p => <Point key={p.id} point={p} onSaved={load} />)}
       </div>
     </div>
   );
-};
-
-export default ComplianceCriterionDetail;
+}
