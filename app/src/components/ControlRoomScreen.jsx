@@ -116,7 +116,7 @@ function ControlRoomScreen() {
                 return (
                   <div key={m.id} className="card" style={{padding:'0.875rem'}}>
                     <div style={{display:'flex',justifyContent:'space-between',gap:'1rem',flexWrap:'wrap',fontSize:'0.75rem',color:'var(--text-3)',marginBottom:'0.375rem'}}>
-                      <span>{m.officer ? `${m.officer.first_name} ${m.officer.last_name}` : 'Officer'} · {m.site?.name || ''} · {new Date(m.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}</span>
+                      <span>{m.officer ? `${m.officer.first_name} ${m.officer.last_name}` : 'Officer'} · {m.site?.name || 'Off duty'} · {new Date(m.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}</span>
                       <span className={`badge ${o.cls}`}>{o.label}</span>
                     </div>
                     <div style={{fontWeight:600}}>{m.question}</div>

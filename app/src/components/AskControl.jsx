@@ -2,26 +2,27 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 
-// Home screen button for Ask Control. Shown only at sites where it is switched on.
-function AskControlTile({ site }) {
+// Button for Ask Control. On the home screen it shows only at sites where it is switched on.
+// With offDuty it is shown before going on duty, and is not about any site.
+function AskControlTile({ site, offDuty }) {
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
     setEnabled(false);
-    if (!site?.id) return;
+    if (!site?.id && !offDuty) return;
     let cancelled = false;
-    api.control.status(site.id).then(res => { if (!cancelled) setEnabled(!!res.enabled); }).catch(() => {});
+    api.control.status(offDuty ? null : site.id).then(res => { if (!cancelled) setEnabled(!!res.enabled); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [site?.id]);
+  }, [site?.id, offDuty]);
 
   if (!enabled) return null;
   return (
-    <Link to="/control" style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0.875rem',background:'rgba(59,130,246,0.1)',border:'1px solid rgba(59,130,246,0.3)',borderRadius:'10px',textDecoration:'none',marginBottom:'0.625rem'}}>
+    <Link to="/control" style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0.875rem',background:'rgba(59,130,246,0.1)',border:'1px solid rgba(59,130,246,0.3)',borderRadius:'10px',textDecoration:'none',textAlign:'left',marginBottom:'0.625rem'}}>
       <div style={{display:'flex',alignItems:'center',gap:'0.5rem'}}>
         <span style={{fontSize:'1.25rem'}}>🎧</span>
         <div>
           <div style={{fontSize:'0.875rem',fontWeight:600,color:'#60a5fa'}}>Ask Control</div>
-          <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.35)'}}>Not sure what to do? Ask here, 24 hours</div>
+          <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.35)'}}>{offDuty ? 'Off duty? You can still ask here, 24 hours' : 'Not sure what to do? Ask here, 24 hours'}</div>
         </div>
       </div>
       <span style={{color:'rgba(255,255,255,0.2)',fontSize:'1rem'}}>›</span>
@@ -36,7 +37,7 @@ const OUTCOME_NOTE = {
 };
 
 // The officer's chat with the control room. Type a question or hold the microphone and speak.
-function AskControlScreen({ user, site }) {
+function AskControlScreen({ user, site, offDuty }) {
   const navigate = useNavigate();
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -48,9 +49,9 @@ function AskControlScreen({ user, site }) {
   const SpeechRecognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 
   useEffect(() => {
-    if (!site?.id) return;
-    api.control.history(site.id).then(res => setMessages(res.data || [])).catch(() => {});
-  }, [site?.id]);
+    if (!site?.id && !offDuty) return;
+    api.control.history(offDuty ? null : site.id).then(res => setMessages(res.data || [])).catch(() => {});
+  }, [site?.id, offDuty]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, sending]);
 
@@ -62,7 +63,7 @@ function AskControlScreen({ user, site }) {
     setError(null);
     setSending(true);
     try {
-      const res = await api.control.ask(site.id, question, urgent === true);
+      const res = await api.control.ask(offDuty ? undefined : site.id, question, urgent === true);
       setMessages(prev => [...prev, res.data]);
       setText('');
     } catch (e) { setError(e.details?.message || 'Could not reach Control. If it is urgent, call your manager.'); }
@@ -84,26 +85,29 @@ function AskControlScreen({ user, site }) {
     try { rec.start(); setListening(true); } catch { setListening(false); }
   }
 
-  if (!site) return <div style={{padding:'3rem 1.25rem',textAlign:'center',color:'rgba(255,255,255,0.3)',fontSize:'0.875rem'}}>Select a site first</div>;
+  if (!site && !offDuty) return <div style={{padding:'3rem 1.25rem',textAlign:'center',color:'rgba(255,255,255,0.3)',fontSize:'0.875rem'}}>Select a site first</div>;
 
   return (
     <div style={{display:'flex',flexDirection:'column',height:'calc(100vh - 7.5rem)',padding:'0.75rem 1rem 0'}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'0.5rem'}}>
         <div>
           <div style={{fontSize:'1.0625rem',fontWeight:700,color:'#fff'}}>Ask Control</div>
-          <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.4)'}}>{site.name}</div>
+          <div style={{fontSize:'0.6875rem',color:'rgba(255,255,255,0.4)'}}>{offDuty ? 'Off duty' : site.name}</div>
         </div>
         <button onClick={() => navigate('/')} style={{background:'none',border:'none',color:'rgba(255,255,255,0.4)',fontSize:'0.8125rem',cursor:'pointer'}}>Close</button>
       </div>
 
       <div style={{padding:'0.625rem 0.75rem',background:'rgba(239,68,68,0.12)',border:'1px solid rgba(239,68,68,0.35)',borderRadius:'8px',fontSize:'0.75rem',fontWeight:600,color:'#fca5a5',marginBottom:'0.625rem'}}>
         In danger, or a crime or fire in progress? Call 999 first.
+        <div style={{fontWeight:400,marginTop:'0.25rem',color:'rgba(255,255,255,0.55)'}}>Replies here are automatic. Nobody is watching this chat.</div>
       </div>
 
       <div style={{flex:1,overflowY:'auto',display:'flex',flexDirection:'column',gap:'0.625rem',paddingBottom:'0.5rem'}}>
         {messages.length === 0 && !sending && (
           <div style={{textAlign:'center',padding:'1.5rem 0.5rem',color:'rgba(255,255,255,0.35)',fontSize:'0.8125rem',lineHeight:1.6}}>
-            Hi {user.first_name}. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I do not have the answer, I pass it to the office.
+            {offDuty
+              ? `Hi ${user.first_name}. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I do not have the answer, I email it to the office. For questions about a site, ask once you are on duty.`
+              : `Hi ${user.first_name}. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I do not have the answer, I pass it to the office.`}
           </div>
         )}
         {messages.map((m, i) => (

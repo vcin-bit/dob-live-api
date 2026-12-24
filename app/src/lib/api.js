@@ -538,8 +538,8 @@ export const api = {
 
   // Site Assignment Instructions
   control: {
-    status: (siteId) => request(`/api/control/status?site_id=${siteId}`),
-    history: (siteId) => request(`/api/control/history?site_id=${siteId}`),
+    status: (siteId) => request(`/api/control/status${siteId ? `?site_id=${siteId}` : ''}`),
+    history: (siteId) => request(`/api/control/history${siteId ? `?site_id=${siteId}` : ''}`),
     ask: (siteId, question, urgent) => request('/api/control/ask', { method: 'POST', body: JSON.stringify({ site_id: siteId, question, urgent }), timeout: 45000 }),
     qaList: () => request('/api/control/qa'),
     qaCreate: (data) => request('/api/control/qa', { method: 'POST', body: JSON.stringify(data) }),

@@ -245,13 +245,13 @@ function OfficerApp({ user }) {
     );
   }
 
-  // If no site selected and not on site picker page, redirect to site picker (except My Hours and Profile)
-  if (!selectedSite && !['/sites', '/my-hours', '/profile'].includes(location.pathname)) {
+  // If no site selected and not on site picker page, redirect to site picker (except My Hours, Profile and Ask Control)
+  if (!selectedSite && !['/sites', '/my-hours', '/profile', '/control'].includes(location.pathname)) {
     return <Navigate to="/sites" replace />;
   }
 
-  // LOCK SCREEN — must go on duty before accessing anything (except My Hours and Profile)
-  if (selectedSite && !activeShift && !['/my-hours', '/profile'].includes(location.pathname)) {
+  // LOCK SCREEN — must go on duty before accessing anything (except My Hours, Profile and Ask Control)
+  if (selectedSite && !activeShift && !['/my-hours', '/profile', '/control'].includes(location.pathname)) {
     return (
       <div style={{minHeight:'100vh',background:'#0b1222',display:'flex',flexDirection:'column'}}>
         <OfficerHeader user={user} selectedSite={selectedSite} activeShift={null} />
@@ -449,6 +449,8 @@ function OfficerApp({ user }) {
                 GO ON DUTY
               </button>
             )}
+
+            <div style={{marginTop:'1.5rem'}}><AskControlTile offDuty /></div>
           </div>
         </div>
       </div>
@@ -506,7 +508,7 @@ function OfficerApp({ user }) {
         <Route path="/handover" element={<HandoverScreen user={user} site={selectedSite} shift={activeShift} onShiftEnded={() => { setActiveShift(null); signOut(); }} />} />
         <Route path="/visitors" element={<OfficerVisitorsScreen site={selectedSite} />} />
         <Route path="/contacts" element={<OfficerTenantsScreen site={selectedSite} />} />
-        <Route path="/control" element={<AskControlScreen user={user} site={selectedSite} />} />
+        <Route path="/control" element={<AskControlScreen user={user} site={activeShift ? selectedSite : null} offDuty={!activeShift} />} />
           <Route path="/profile" element={<OfficerProfile user={user} />} />
         <Route path="/my-hours" element={<OfficerHR user={user} />} />
         <Route path="/policies" element={<OfficerPoliciesScreen user={user} />} />
@@ -586,6 +588,7 @@ function SitePickerScreen({ sites, onSiteSelect, user }) {
             </button>
           ))
         )}
+        <AskControlTile offDuty />
       </div>
     </div>
   );
