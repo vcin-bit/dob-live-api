@@ -54,7 +54,8 @@ function AskControlScreen({ user, site, offDuty }) {
     api.control.history(offDuty ? null : site.id).then(res => setMessages(res.data || [])).catch(() => {});
   }, [site?.id, offDuty]);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, sending]);
+  // With no messages yet, stay at the top so the to-do list can be read from its start
+  useEffect(() => { if (messages.length || sending) bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, sending]);
 
   useEffect(() => () => { try { recognitionRef.current?.stop(); } catch {} }, []);
 
@@ -147,7 +148,7 @@ function AskControlScreen({ user, site, offDuty }) {
         )}
         <textarea value={text} onChange={e => setText(e.target.value)} rows={2} maxLength={1000}
           placeholder={listening ? 'Listening…' : 'Type your question'}
-          style={{flex:1,padding:'0.625rem',background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'10px',color:'#fff',fontSize:'0.9375rem',resize:'none',boxSizing:'border-box',fontFamily:'inherit'}} />
+          style={{flex:1,padding:'0.625rem',background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'10px',color:'#fff',fontSize:'1rem',resize:'none',boxSizing:'border-box',fontFamily:'inherit'}} />
         <div style={{display:'flex',flexDirection:'column',gap:'0.375rem',flexShrink:0}}>
           <button onClick={() => send(false)} disabled={sending || !text.trim()}
             style={{padding:'0.5rem 0.875rem',background:'#1a52a8',border:'none',borderRadius:'8px',color:'#fff',fontSize:'0.8125rem',fontWeight:700,cursor:'pointer',opacity: sending || !text.trim() ? 0.5 : 1}}>Send</button>
