@@ -33,6 +33,15 @@ async function findResumableShift(userId, siteId) {
     .sort((x, y) => new Date(y.start_time) - new Date(x.start_time))[0] || null;
 }
 
+// Where the officer is, or nothing after 3 seconds. The phone's own time limit doesn't run while its
+// "allow location?" question is unanswered, and an SOS or safety check must never wait on that.
+function quickPosition() {
+  return Promise.race([
+    new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 })),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('No location in time')), 3000)),
+  ]);
+}
+
 function OfficerApp({ user }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -883,11 +892,13 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
           <button onClick={async () => {
             if (!confirm('ACTIVATE PANIC ALERT? This will immediately alert the control room.')) return;
             let lat, lng;
-            try { const p = await new Promise((r,j) => navigator.geolocation.getCurrentPosition(r,j,{timeout:5000})); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
+            try { const p = await quickPosition(); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
             const sos = () => api.escalation.panic({ site_id: site?.id, shift_id: shift?.id, lat, lng });
             try {
-              await sos().catch(sos); // one more go if the first fails
-              alert('SOS sent to control. If you are in danger, ring 999.');
+              const r = await sos().catch(sos); // one more go if the first fails
+              alert(r?.email_only
+                ? 'We could only email control. If you are in danger, ring 999 now. Then ring the office.'
+                : 'SOS sent to control. If you are in danger, ring 999.');
             } catch {
               alert('SOS NOT SENT. If you are in danger, ring 999 now. Then ring the office.');
             }
@@ -912,7 +923,7 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
               <button disabled={checkPin.length !== 4 || checkCallSubmitting} onClick={async () => {
                 setCheckCallSubmitting(true);
                 let lat, lng;
-                try { const p = await new Promise((r,j) => navigator.geolocation.getCurrentPosition(r,j,{timeout:5000})); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
+                try { const p = await quickPosition(); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
                 try {
                   await api.escalation.checkCall({ pin: checkPin, site_id: site?.id, shift_id: shift?.id, lat, lng });
                   setLastCheckCall(new Date());

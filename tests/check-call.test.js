@@ -64,7 +64,9 @@ test('panic goes out with the database down', async () => {
   assert.equal(r.status, 200); assert.deepEqual(sent.sort(), ['call', 'text']);
 });
 test('panic: if the text and call fail, control is emailed; if that fails too the officer is told', async () => {
-  twilioDown = true; assert.equal((await post('/panic', { site_id: 's' })).status, 200);
+  assert.equal((await post('/panic', { site_id: 's' })).body.email_only, false);
+  twilioDown = true; const byEmail = await post('/panic', { site_id: 's' });
+  assert.equal(byEmail.status, 200); assert.equal(byEmail.body.email_only, true);
   assert.equal(emails.length, 1); assert.match(emails[0].subject, /URGENT: PANIC/);
   emailDown = true; const r = await post('/panic', { site_id: 's' }); assert.equal(r.status, 502); assert.equal(r.body.error, 'SOS not sent');
 });

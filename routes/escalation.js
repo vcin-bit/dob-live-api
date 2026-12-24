@@ -98,9 +98,10 @@ router.post('/panic', authenticate, async (req, res, next) => {
       type_data: { panic: true },
     }));
 
-    if (!await alert) return res.status(502).json({ error: 'SOS not sent' });
+    const told = await alert;
+    if (!told) return res.status(502).json({ error: 'SOS not sent' });
 
-    res.json({ success: true });
+    res.json({ success: true, email_only: told === 'email' });
   } catch (err) { next(err); }
 });
 
@@ -177,7 +178,7 @@ async function getW3W(lat, lng) {
 
 // ── Escalation helper ───────────────────────────────────────────────────────
 // Texts and rings control. If neither goes through, control is emailed instead.
-// True if control was told by at least one of them.
+// Answers 'phone' or 'email' for how control was told, or false if nothing got through.
 async function triggerEscalation(officer, siteId, type, message, lat, lng) {
   // Site name and what3words are extras: neither may hold the alert up or stop it
   const [siteName, w3w] = await Promise.all([lookUpSiteName(siteId), getW3W(lat, lng)]);
@@ -205,13 +206,14 @@ async function triggerEscalation(officer, siteId, type, message, lat, lng) {
       to: ESCALATION_PHONE,
     })),
   ]);
-  if (texted || called) return true;
+  if (texted || called) return 'phone';
   const safe = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  return await sendEmail({
+  const emailed = await sendEmail({
     to: OFFICE_EMAIL,
     subject: `URGENT: ${type} alert from DOB Live`,
     html: `<p><strong>${safe(fullMessage)}</strong></p><p>${safe(smsLocation)}</p><p>The text and call did not go through. Immediate action required.</p>`,
-  }) === true;
+  });
+  return emailed === true ? 'email' : false;
 }
 
 async function lookUpSiteName(siteId) {
