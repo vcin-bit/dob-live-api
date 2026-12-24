@@ -906,7 +906,7 @@ function HRAuthenticated() {
 
             {[
               // Once a manager has recorded the check, the copy must be kept, so it can only be viewed
-              { key:'right_to_work_doc', label:'Right to Work', desc:'British or Irish passport: a clear photo of the photo page. Anyone else: a screenshot or PDF showing your share code, which starts with W, from gov.uk/prove-right-to-work. We still need to see your original passport, or do a short video call, before your first shift.', icon:'🛂', locked: !!hr?.right_to_work_status },
+              { key:'right_to_work_doc', label:'Right to Work', desc:'British or Irish passport: a clear photo of the photo page. Anyone else: a screenshot or PDF showing your share code, which starts with W, from gov.uk/prove-right-to-work. Before your first shift we must also hold your original passport and see you with it, or check your share code on gov.uk and see you in person or on a video call.', icon:'🛂', locked: !!hr?.right_to_work_status },
               { key:'sia_front', label:'SIA Licence — Front', desc:'Clear photo of the front of your SIA badge showing your name, licence number, and type.', icon:'🪪' },
               { key:'sia_back', label:'SIA Licence — Back', desc:'Photo of the back of your SIA badge showing the barcode and expiry date.', icon:'🪪' },
               { key:'dbs_certificate', label:'DBS Certificate', desc:'Scan or photo of your Disclosure and Barring Service certificate.', icon:'📄' },
