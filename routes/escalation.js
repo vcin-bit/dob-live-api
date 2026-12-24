@@ -2,8 +2,8 @@ const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { sendSms, sendEmail } = require('../services/notifications');
+const { runSafetyChecks, ESCALATION_PHONE } = require('../services/safetyChecks');
 
-const ESCALATION_PHONE = process.env.ESCALATION_PHONE_1 || '+447587865219';
 
 const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
 
@@ -228,139 +228,12 @@ async function lookUpSiteName(siteId) {
   } catch { return 'Unknown site'; } finally { clearTimeout(timer); }
 }
 
-// POST /api/escalation/cron-check — called by cron every 5 mins
-// State machine: safety_alert_level on shift record
-// 0=clear, 1=SMS to officer, 2=call officer, 3=call officer again, 4=escalated to manager
+// POST /api/escalation/cron-check — backup for the timer in services/safetyChecks.js, called every 5 mins.
+// Safe to run alongside it: each alert step can only be claimed once. Answers with counts only.
 router.post('/cron-check', async (req, res) => {
   try {
-    const twilio = getTwilio();
-    const now = new Date();
-    const results = { checked: 0, overdue: 0, alerts: 0 }; // counts only
-
-    const { data: activeShifts } = await supabase
-      .from('shifts')
-      .select('*, officer:users!shifts_officer_id_fkey(id, first_name, last_name, phone, company_id), site:sites(id, name)')
-      .eq('status', 'ACTIVE');
-
-    if (!activeShifts || activeShifts.length === 0) return res.json({ ...results, message: 'No active shifts' });
-
-    for (const shift of activeShifts) {
-      if (!shift.officer?.id || !shift.officer?.first_name) continue;
-      // A manager can mark a single shift as not needing safety check calls
-      if (shift.check_calls_required === false) continue;
-      results.checked++;
-
-      const officerName = `${shift.officer.first_name} ${shift.officer.last_name}`;
-      const siteName = shift.site?.name || 'Unknown site';
-      const officerPhone = shift.officer.phone ? (shift.officer.phone.startsWith('+') ? shift.officer.phone : `+44${shift.officer.phone.replace(/^0/, '')}`) : null;
-      const level = shift.safety_alert_level || 0;
-
-      // Rolling timer: 60 mins since last check call (or shift start if none)
-      const shiftStart = new Date(shift.checked_in_at || shift.start_time);
-
-      // Find officer's most recent successful check call this shift
-      const { data: lastChecks } = await supabase
-        .from('occurrence_logs')
-        .select('occurred_at, type_data')
-        .eq('officer_id', shift.officer.id)
-        .eq('log_type', 'WELFARE_CHECK')
-        .gte('occurred_at', shiftStart.toISOString())
-        .order('occurred_at', { ascending: false })
-        .limit(5);
-      const lastCheck = (lastChecks || []).find(l => l.type_data?.check_call === true && !l.type_data?.missed_check);
-      const lastCheckTime = lastCheck ? new Date(lastCheck.occurred_at) : shiftStart;
-
-      // How long since their last check?
-      const minsSinceLastCheck = (now - lastCheckTime) / 60000;
-
-      // Not due yet (due at 60 mins, matches frontend 55 min warning + 5 min grace)
-      if (minsSinceLastCheck < 60) {
-        // If they recently checked in, clear any alert level
-        if (level > 0 && lastCheck) {
-          await supabase.from('shifts').update({ safety_alert_level: 0, last_safety_alert_at: null }).eq('id', shift.id);
-        }
-        continue;
-      }
-
-      const minsOverdue = Math.floor(minsSinceLastCheck - 60);
-
-      results.overdue++;
-
-      // Level 0 → 1: SMS to officer (at +5 mins)
-      if (minsOverdue >= 5 && level < 1 && twilio && officerPhone) {
-        try {
-          await twilio.messages.create({
-            body: `Risk Secured NCC: ${officerName}, your safety check is overdue. Please open the DOB Live app and complete your safety check now.`,
-            from: process.env.TWILIO_PHONE_NUMBER, to: officerPhone,
-          });
-          console.log(`[Level 1] SMS to ${officerName} — ${minsOverdue}m overdue`);
-        } catch (e) { console.error(`SMS to officer failed: ${e.message}`); }
-        await supabase.from('shifts').update({ safety_alert_level: 1, last_safety_alert_at: now.toISOString() }).eq('id', shift.id);
-        results.alerts++;
-      }
-
-      // Level 1 → 2: Call officer (at +10 mins)
-      else if (minsOverdue >= 10 && level < 2 && twilio && officerPhone) {
-        try {
-          await twilio.calls.create({
-            twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is Risk Secured national command centre. ${officerName}, your safety check is ${minsOverdue} minutes overdue. Please open the DOB Live app and complete your safety check immediately.</Say></Response>`,
-            from: process.env.TWILIO_PHONE_NUMBER, to: officerPhone,
-          });
-          console.log(`[Level 2] Call to ${officerName} — ${minsOverdue}m overdue`);
-        } catch (e) { console.error(`Call to officer failed: ${e.message}`); }
-        await supabase.from('shifts').update({ safety_alert_level: 2, last_safety_alert_at: now.toISOString() }).eq('id', shift.id);
-        results.alerts++;
-      }
-
-      // Level 2 → 3: Second call to officer (at +15 mins)
-      else if (minsOverdue >= 15 && level < 3 && twilio && officerPhone) {
-        try {
-          await twilio.calls.create({
-            twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is Risk Secured national command centre. Final attempt. ${officerName}, your safety check is now ${minsOverdue} minutes overdue. If you do not respond, your manager will be contacted immediately.</Say></Response>`,
-            from: process.env.TWILIO_PHONE_NUMBER, to: officerPhone,
-          });
-          console.log(`[Level 3] Final call to ${officerName} — ${minsOverdue}m overdue`);
-        } catch (e) { console.error(`Call 2 to officer failed: ${e.message}`); }
-        await supabase.from('shifts').update({ safety_alert_level: 3, last_safety_alert_at: now.toISOString() }).eq('id', shift.id);
-        results.alerts++;
-      }
-
-      // Level 3 → 4: Escalate to manager (at +20 mins)
-      else if (minsOverdue >= 20 && level < 4) {
-        // Log missed check
-        await supabase.from('occurrence_logs').insert({
-          company_id: shift.officer.company_id,
-          site_id: shift.site_id, shift_id: shift.id,
-          officer_id: shift.officer.id, log_type: 'WELFARE_CHECK',
-          title: `⚠ Missed Safety Check — ${officerName}`,
-          description: `Officer safety check overdue by ${minsOverdue} minutes. 3 contact attempts failed. Escalated to control.`,
-          occurred_at: now.toISOString(),
-          type_data: { missed_check: true, minutes_overdue: minsOverdue, auto_escalated: true },
-        });
-
-        if (twilio) {
-          try {
-            await twilio.messages.create({
-              body: `Risk Secured NCC ALERT: ${officerName} at ${siteName} — safety check ${minsOverdue} mins overdue. 3 contact attempts failed. Immediate welfare check required.`,
-              from: process.env.TWILIO_PHONE_NUMBER, to: ESCALATION_PHONE,
-            });
-          } catch (e) { console.error(`Escalation SMS failed: ${e.message}`); }
-          try {
-            await twilio.calls.create({
-              twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is Risk Secured emergency national command centre. Officer ${officerName} at ${siteName} has failed to make their scheduled safety check. ${minsOverdue} minutes overdue. Three contact attempts have failed. Immediate welfare check required. Repeating. Officer ${officerName} at ${siteName}. Immediate action required.</Say></Response>`,
-              from: process.env.TWILIO_PHONE_NUMBER, to: ESCALATION_PHONE,
-            });
-          } catch (e) { console.error(`Escalation call failed: ${e.message}`); }
-        }
-
-        await supabase.from('shifts').update({ safety_alert_level: 4, last_safety_alert_at: now.toISOString() }).eq('id', shift.id);
-        results.alerts++;
-        console.log(`[Level 4] ESCALATED ${officerName} at ${siteName} — ${minsOverdue}m overdue`);
-      }
-    }
-
-    res.json(results);
-  } catch (err) { console.error('Cron check error:', err); res.status(500).json({ error: 'failed' }); }
+    res.json(await runSafetyChecks());
+  } catch (err) { console.error('Cron check error:', err.message); res.status(500).json({ error: 'failed' }); }
 });
 
 // POST /api/escalation/test — temporary test endpoint
