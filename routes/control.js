@@ -12,6 +12,9 @@ const { sendSms, sendEmail } = require('../services/notifications');
 const OPS = ['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'];
 const MODELS = [process.env.CONTROL_MODEL, 'claude-sonnet-5-6', 'claude-opus-4-5'].filter(Boolean);
 const URGENT_PHONE = process.env.CONTROL_URGENT_PHONE || process.env.ESCALATION_PHONE_1 || '+447587865219';
+// A second person told as well as David when someone may harm themselves. Both must be set, or only David is told.
+const SECOND = process.env.CONTROL_WELFARE_PHONE_2 && process.env.CONTROL_WELFARE_NAME_2
+  ? { name: process.env.CONTROL_WELFARE_NAME_2, phone: process.env.CONTROL_WELFARE_PHONE_2 } : null;
 const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
 const OFFICE_PHONE = process.env.CONTROL_OFFICE_PHONE || '0121 751 9038'; // given to an officer when a message to David did not go
 const HOURLY_LIMIT = 30;
@@ -23,15 +26,28 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 // Words that make a question urgent whatever the AI says. Kept to clear danger words, so an
 // everyday question such as "where are the fire doors" does not ring the duty phone.
-const URGENT_WORDS = /\b(999|emergency|weapon|knife|gun|stabbed|stabbing|bleeding|unconscious|collapsed|not breathing|heart attack|being attacked|attacked me|assaulted|assaulting|intruder|intruders|break[- ]?in|breaking in|broken in|ambulance|on fire|threatening me|threatened me)\b/i;
+const URGENT_WORDS = /\b(999|emergency|weapon|knife|gun|stabbed|stabbing|bleeding|unconscious|collapsed|not breathing|heart attack|being attacked|attacked me|assaulted|assaulting|intruder|intruders|break[- ]?in|breaking in|broken in|ambulance|on fire|threatening me|threatened me|overdos\w*)\b/i;
 
-// Words that mean someone may harm themselves, and words about how someone feels. Both get fixed replies.
-// What they wrote is not saved, emailed, texted or logged, and when one of these matches it is not sent to the AI either.
-const RISK_WORDS = /\b(suicid\w*|sucid\w*|kms|unaliv\w*|(kill|killing|top|topping|unalive) my ?self|end(ing)? my (own )?life|tak(e|ing) my (own )?life|end(ing)? it all|wan(t to|na|t 2) die|wish i (was|were) dead|better off (dead|without me)|(don'?t|do not|dont) wan(t to|na) (be here( any ?more)?|live|be alive|wake up)|no (reason|point) (to|in) (live|living|going on|carrying on)|can'?t go on|self[- ]?harm\w*|(hurt|harm|cut)(ing|ting)? myself)\b/i;
-const WELLBEING_WORDS = /\b(depress\w*|anxi(ety|ous)|stressed|panic attacks?|mental health|not coping|can'?t cope|struggling (with|to cope|mentally)|burn(t|ed) out|lonely|grie(f|ving)|bereave\w*|feel(ing)? (so |really |very )?(low|down|awful|hopeless)|breakdown|can'?t do this any ?more)\b/i;
+// Words that clearly mean someone may take their own life. David is always alerted, with none of what they wrote,
+// and it is not saved, emailed, logged or sent to the AI. Only the Urgent button sends the words themselves to David.
+const SELF = '(my|him|her|them|your) ?sel(f|ves)';
+const RISK_WORDS = new RegExp(`\\b(${[
+  'suicid\\w*', 'sucid\\w*', 'unaliv\\w*', `(kill|killing|killed|top|topping) ${SELF}`,
+  "(end|ending|take|taking) (my|his|her|their) (own )?life", 'end(ing)? it all', '(want to|wanna|want 2|wants to) die',
+  'wish (i|he|she|they) (was|were) dead', 'better off (dead|without me)',
+  "(don'?t|do not) (want to|wanna) (live(?! (in|at|near|with|there|here|on|so|that|far|by|next|alone)\\b)|be alive|wake up)",
+  '(no (reason|point) (to|in)|not worth) (live|living|going on|carrying on)', "life (isn'?t|is not) worth (it|living)",
+  'self[- ]?harm\\w*',
+  "(i|i'?ve|i have|i'?m|i am) (just |also )?(took|taken|taking|take|had) (an? |another )?(massive |big )?(overdose|od)",
+  "(going to|gonna|about to|threatening to|threatened to|wants to|want to|i'?ll) jump(?! (in|into|on|onto|over|to|the)\\b(?! front))",
+].join('|')})\\b`, 'i');
+// Words that often mean something ordinary ("I can't go on duty", "I cut myself on some glass"). The AI judges these,
+// and if it can't, David is alerted in the same way.
+const UNCLEAR_WORDS = /\b(can'?t (go on(?! (duty|the app|dob live)\b)|carry on|take (it|this|any) ?(any ?)?more|do this any ?more)|kms|(hurt|harm|cut|burn)(ing|ting)? my ?self|(don'?t|do not) (want to|wanna) (live|be here|be around|carry on)|(going to|gonna|about to|threatening to|threatened to|wants? to) jump|say(ing)? goodbye|goodbye (all|everyone))\b/i;
+const WELLBEING_WORDS = /\b(depress(ed|ion)|anxi(ety|ous)|stressed|panic attacks?|mental health|not coping|can'?t cope|struggling (with my|to cope|mentally)|burn(t|ed) out|lonely|grie(f|ving)|bereave\w*|feel(ing)? (so |really |very )?(low|down|awful|hopeless)|(mental|nervous|emotional) breakdown)\b/i;
 const WELLBEING_REPLY = "Thank you for telling me. That sounds hard, and it's OK to say so. I'm an AI, not a counsellor, but the people below are good to talk to. I can also ask David to get in touch with you. That's up to you.";
 const RISK_REPLY = "I'm really glad you told me. You matter, and you don't have to face this on your own. If you're in danger, call 999 now. To talk to someone straight away, day or night, ring Samaritans free on 116 123.";
-const CANNOT_TELL = "I can't tell if he has seen it, so please don't wait.";
+const CANNOT_TELL = "I can't tell if it has been seen, so please don't wait.";
 
 // For half an hour after someone says they are finding things hard, the AI is told to listen out for it. In memory
 // only: a time, and none of their words. The count keeps the hourly limit fair without saving a row.
@@ -152,7 +168,7 @@ async function officerTodo(user) {
   return items;
 }
 
-async function askModel({ site, sections, qa, policyTitles, question, firstName, history = [], shifts = [], feeling = false }) {
+async function askModel({ site, sections, qa, policyTitles, question, firstName, history = [], shifts = [], feeling = false, unclear = false }) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('AI not configured');
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -183,6 +199,8 @@ ${site ? '' : `This officer is off duty. You have no site instructions or site c
 Never say an officer is cleared, vetted, passed, approved or fine to work: say a person at the office has to check that. Never ask for ID numbers, bank details, share codes, a date of birth, nationality, health details or a criminal record. If they need to give any of those, point them to app.doblive.co.uk/hr. Do not give immigration, legal, tax or pay advice. Never say the company holds a certificate or accreditation. You cannot change any record.
 
 ${feeling ? `In the last half hour this officer said they were finding things hard. If this message could be about that, even if it is short or unclear, choose "wellbeing" or "risk".
+
+` : ''}${unclear ? `This message has words that can mean someone may harm themselves, or can be quite ordinary, such as a button that will not work or a small cut at work. Judge which it is. If it could be about harming themselves, choose "risk".
 
 ` : ''}Reply with JSON only, no other text: {"outcome": "answered" | "followup" | "office" | "wellbeing" | "risk" | "urgent", "answer": "...", "source": "..."}
 
@@ -222,21 +240,22 @@ ${policyTitles.length ? policyTitles.join('; ') : 'None listed.'}`;
   throw lastErr || new Error('AI unavailable');
 }
 
-// Text David, and ring him too unless he was rung about this officer in the last few minutes.
+// Text David (or the person at `to`), and ring too unless that phone was rung about this officer in the last few minutes.
 // Says only whether the text and the call were accepted for sending, not whether he has seen them.
-async function tellDavidNow({ officer, body, say, calls = lastCall }) {
-  const texted = !!(await sendSms({ to: URGENT_PHONE, body }));
-  if (Date.now() - (calls.get(officer.id) || 0) < CALL_GAP_MS) return { texted, called: false };
+async function tellDavidNow({ officer, body, say, calls = lastCall, to = URGENT_PHONE }) {
+  const sid = await sendSms({ to, body });
+  const texted = !!sid;
+  if (Date.now() - (calls.get(officer.id) || 0) < CALL_GAP_MS) return { sid, texted, called: false };
   const twilio = getTwilio();
-  if (!twilio) return { texted, called: false };
+  if (!twilio) return { sid, texted, called: false };
   try {
     await twilio.calls.create({
       twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is the Risk Secured control room. ${say}</Say><Pause length="1"/><Say voice="Polly.Amy" language="en-GB">Repeat. ${say}</Say></Response>`,
-      from: process.env.TWILIO_PHONE_NUMBER, to: URGENT_PHONE,
+      from: process.env.TWILIO_PHONE_NUMBER, to,
     });
     calls.set(officer.id, Date.now());
-    return { texted, called: true };
-  } catch (e) { console.error('[control] urgent call failed:', e.message); return { texted, called: false }; }
+    return { sid, texted, called: true };
+  } catch (e) { console.error('[control] urgent call failed:', e.message); return { sid, texted, called: false }; }
 }
 
 const fullName = officer => `${officer.first_name} ${officer.last_name}`.trim();
@@ -253,22 +272,40 @@ function alertUrgent({ officer, site, claimedSite, question }) {
 
 // Someone may harm themselves. The text says who and where, never what they wrote. The call gives no name,
 // as it may be overheard or go to voicemail. It has its own gap, so an earlier urgent call never stops it.
+// The second person, if there is one, is told at the same time: a voicemail looks the same as an answer, so waiting
+// to see whether David picks up would lose time.
 const lastWelfareCall = new Map();
+const lastSecondCall = new Map();
 async function alertWelfare({ officer, site, claimedSite }) {
   const who = fullName(officer), where = whereabouts(site, claimedSite);
-  const sent = await tellDavidNow({
-    officer, calls: lastWelfareCall,
+  const message = {
+    officer,
     body: `WELFARE - please contact ${who} now ${where}. They may be in danger. What they wrote is private.${theirNumber(officer)} If you can't reach them, call 999.`,
     say: 'This is a welfare message. Please check your text messages now.',
-  });
-  await recordWelfare(officer, 'risk', sent);
-  return sent;
+  };
+  const [david, second] = await Promise.all([
+    tellDavidNow({ ...message, calls: lastWelfareCall }),
+    SECOND ? tellDavidNow({ ...message, calls: lastSecondCall, to: SECOND.phone }) : null,
+  ]);
+  await recordWelfare(officer, 'risk', david, second);
+  return { david, second };
 }
 
-// Who, when and whether the message went. Never why. No page or route reads this table.
-async function recordWelfare(officer, kind, { texted, called }) {
-  const { error } = await supabase.from('welfare_alerts').insert({ company_id: officer.company_id, officer_id: officer.id, kind, texted, called });
+// Who, when and whether the message went. Never why. No page or route reads this table. The text ids let
+// services/welfareCleanup.js wipe the wording at Twilio a day later; it also deletes the row after 6 months.
+async function recordWelfare(officer, kind, david, second) {
+  const { error } = await supabase.from('welfare_alerts').insert({
+    company_id: officer.company_id, officer_id: officer.id, kind, texted: david.texted, called: david.called,
+    second_told: second ? second.texted || second.called : null,
+    text_ids: [david.sid, second?.sid].filter(id => typeof id === 'string'),
+  });
   if (error) console.error('[control] welfare record not saved');
+}
+
+function sayWelfareSent({ david, second }) {
+  if (!second || !(second.texted || second.called)) return saySent(david);
+  if (!(david.texted || david.called)) return `I could not reach David, but I've sent a message to ${SECOND.name}. ${CANNOT_TELL}`;
+  return `I've sent a message to David and to ${SECOND.name}. ${CANNOT_TELL}`;
 }
 
 function saySent({ texted, called }) {
@@ -307,6 +344,36 @@ router.get('/status', authenticate, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// What an officer is told before first using Sam. Change the version when the meaning changes, and everyone sees it again.
+const NOTICE_VERSION = '2026-12-24';
+const noticeLines = () => [
+  "I'm an AI, not a person or a counsellor. You don't have to use me to get support.",
+  `If you ask me to, or I think you may be in danger, I tell David${SECOND ? ` (and ${SECOND.name}, if you may be in danger)` : ''}. The message has your name, number and where you are working, not what you typed.`,
+  'If you press Urgent, or describe an emergency such as an attack or a fire, your words go to David so he can act.',
+  "If I can't answer a question, I email it to David with your words. Questions are saved, so please leave out health details you don't want him to see.",
+  "I try not to save or pass on what you type about how you feel, but I can miss some. An AI company, Anthropic, reads what you type so I can answer. It normally deletes it within 30 days.",
+  'We keep requests for contact and safety alerts for 6 months, then delete them. The text company, Twilio, sends the texts. We wipe those from its records after a day, but its backups can last another 30 days.',
+];
+
+// GET /api/control/notice — the privacy wording, and whether this officer has seen this version
+router.get('/notice', authenticate, async (req, res, next) => {
+  try {
+    const { data, error } = await supabase.from('sam_notice_seen').select('version').eq('officer_id', req.user.id).eq('version', NOTICE_VERSION).maybeSingle();
+    if (error) throw error;
+    res.json({ version: NOTICE_VERSION, lines: noticeLines(), seen: !!data });
+  } catch (err) { next(err); }
+});
+
+// POST /api/control/notice — { version }. The officer has read it.
+router.post('/notice', authenticate, async (req, res, next) => {
+  try {
+    if (req.body.version !== NOTICE_VERSION) return res.status(409).json({ error: 'The wording has changed. Please open Sam again.' });
+    const { error } = await supabase.from('sam_notice_seen').upsert({ officer_id: req.user.id, version: NOTICE_VERSION }, { onConflict: 'officer_id,version', ignoreDuplicates: true });
+    if (error) throw error;
+    res.json({ seen: true });
+  } catch (err) { next(err); }
+});
+
 // GET /api/control/todo — the signed-in officer's own list, and nobody else's
 router.get('/todo', authenticate, async (req, res, next) => {
   try {
@@ -338,10 +405,10 @@ router.post('/ask', authenticate, async (req, res, next) => {
     let claimedSite = null;
     // Someone who may be in danger is never turned away: not by the duty check, nor the hourly limit
     const dangerWord = URGENT_WORDS.test(question);
+    const pressed = req.body.urgent === true;
     const atRisk = RISK_WORDS.test(plain(question));
-    const mayBeUrgent = req.body.urgent === true || dangerWord || atRisk;
-    // With the Urgent button or a danger word as well, the details matter and go out as urgent, words included
-    const riskOnly = atRisk && !dangerWord && req.body.urgent !== true;
+    const unclear = !atRisk && UNCLEAR_WORDS.test(plain(question));
+    const mayBeUrgent = pressed || dangerWord || atRisk || unclear;
     let mustRing = false;
     if (!question) return res.status(400).json({ error: 'question required' });
     // Site instructions and contacts are only for an officer who is on duty at that site
@@ -352,19 +419,20 @@ router.post('/ask', authenticate, async (req, res, next) => {
         const { data: named } = await supabase.from('sites').select('name').eq('id', site_id).eq('company_id', req.user.company_id).maybeSingle();
         claimedSite = named?.name || null;
         site_id = null;
-        mustRing = true;
+        mustRing = pressed || dangerWord;
       } else if (!onDuty?.length) return res.status(403).json({ error: 'not_on_duty', message: 'You are not on duty at this site. Close this and open Ask Control again.' });
     }
     const site = site_id ? await siteEnabled(site_id, req.user.company_id) : null;
     if (!site_id && !(await offDutyEnabled(req.user.company_id))) return res.status(403).json({ error: 'not_enabled', message: 'Ask Control is not switched on.' });
     if (site_id && !site) return res.status(403).json({ error: 'not_enabled', message: 'Ask Control is not switched on for this site.' });
 
+    let welfareSent = null; // once David has been alerted for this message, he is not alerted again
     const fixedReply = async risk => {
       noteFeeling(req.user.id);
-      const sent = risk ? await alertWelfare({ officer: req.user, site, claimedSite }) : null;
-      res.json({ data: { question, answer: risk ? `${RISK_REPLY} ${saySent(sent)}` : WELLBEING_REPLY, source: null, outcome: 'wellbeing', support: true, reminders: [] } });
+      const sent = risk ? welfareSent || await alertWelfare({ officer: req.user, site, claimedSite }) : null;
+      res.json({ data: { question, answer: risk ? `${RISK_REPLY} ${sayWelfareSent(sent)}` : WELLBEING_REPLY, source: null, outcome: 'wellbeing', support: true, reminders: [] } });
     };
-    if (riskOnly) return await fixedReply(true);
+    if (atRisk && !pressed) return await fixedReply(true);
     if (!mayBeUrgent && WELLBEING_WORDS.test(plain(question))) return await fixedReply(false);
 
     const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -374,7 +442,13 @@ router.post('/ask', authenticate, async (req, res, next) => {
 
     // Off duty, a danger word on its own ("the break-in last week") does not ring the duty phone.
     // The Urgent button, or the AI judging that danger is happening now, still does.
-    let flaggedUrgent = req.body.urgent === true || mustRing || (dangerWord && !!site);
+    let flaggedUrgent = pressed || mustRing || (dangerWord && !!site);
+    // Danger, but it may be about harming themselves: alert David now without the words, and let the AI judge
+    // whether it is an emergency such as an attack, where he needs them.
+    if (unclear && flaggedUrgent && !pressed) {
+      welfareSent = await alertWelfare({ officer: req.user, site, claimedSite });
+      flaggedUrgent = false;
+    }
     // Ring before anything slower, such as the AI, has a chance to hold it up
     let textOnly = calledLately(req.user.id);
     const alerted = flaggedUrgent;
@@ -398,17 +472,20 @@ router.post('/ask', authenticate, async (req, res, next) => {
 
     let result;
     try {
-      if (overLimit) throw new Error('over the hourly limit, so not asked');
-      result = await askModel({ site, sections: ai?.sections || [], qa, policyTitles: (docs || []).map(d => d.title), question, firstName: req.user.first_name, history, shifts: rostered || [], feeling: lately(feelingLow, req.user.id, 30 * 60 * 1000).length > 0 });
+      if (overLimit && !unclear) throw new Error('over the hourly limit, so not asked');
+      result = await askModel({ site, sections: ai?.sections || [], qa, policyTitles: (docs || []).map(d => d.title), question, firstName: req.user.first_name, history, shifts: rostered || [], feeling: lately(feelingLow, req.user.id, 30 * 60 * 1000).length > 0, unclear });
     } catch (e) {
       // The error can hold part of what was written, so only a fixed line is logged
       console.error('[control] AI not used', e.status || '');
+      if (unclear && !flaggedUrgent) return await fixedReply(true);
       if (dangerWord) flaggedUrgent = true; // nothing has judged it, so do not take the chance
       // Nothing has judged this message, and it could be private, so it is not saved or emailed
       if (!flaggedUrgent) return res.json({ data: { question, source: null, outcome: 'failed', support: true, reminders: [],
         answer: `I could not look that up just now, and I have not sent it to anyone. Please try again in a minute. If it cannot wait, ring the office on ${OFFICE_PHONE}.` } });
       result = { outcome: 'failed', answer: '', source: null };
     }
+    // Anything that may be about harm or feelings is kept out of the record, even when Urgent sent it to David
+    const keepOut = atRisk || result.outcome === 'risk' || result.outcome === 'wellbeing' || WELLBEING_WORDS.test(plain(question)) || (unclear && result.outcome === 'failed');
     if (!flaggedUrgent && (result.outcome === 'risk' || result.outcome === 'wellbeing')) return await fixedReply(result.outcome === 'risk');
     let fromInstructions = '';
     if (flaggedUrgent && result.outcome !== 'urgent') {
@@ -429,19 +506,22 @@ router.post('/ask', authenticate, async (req, res, next) => {
       if (!alerted) told = await alertUrgent({ officer: req.user, site, claimedSite, question });
       result.answer = `If anyone is in danger, call 999 now. ${saySent(told)}${fromInstructions}`;
       if (textOnly && told.texted) result.answer = `If anyone is in danger, call 999 now. David was called a few minutes ago, and I have just sent him your new message by text. ${CANNOT_TELL}${fromInstructions}`;
-      if (atRisk) result.answer += ' To talk to someone straight away, ring Samaritans free on 116 123.';
+      if (keepOut) result.answer += ' To talk to someone straight away, ring Samaritans free on 116 123.';
+      if (keepOut) await recordWelfare(req.user, 'risk', told);
       told = told.texted || told.called;
     } else if (result.outcome === 'office') {
       told = await emailOffice({ officer: req.user, site, question, answer: result.answer, history });
       if (!told) result.answer = `I tried to email this to David but it did not go through. Please ring the office on ${OFFICE_PHONE}.`;
     }
 
+    if (keepOut) return res.json({ data: { question, ...result, told, support: true, reminders: [] } });
+
     const { data: saved } = await supabase.from('control_messages').insert({
       company_id: req.user.company_id, site_id, shift_id: shift?.id || null, officer_id: req.user.id,
       question, answer: result.answer, source: result.source, outcome: result.outcome, reminders,
     }).select('id, created_at').single();
 
-    res.json({ data: { id: saved?.id, created_at: saved?.created_at, question, ...result, told, support: atRisk, reminders } });
+    res.json({ data: { id: saved?.id, created_at: saved?.created_at, question, ...result, told, support: false, reminders } });
   } catch (err) { next(err); }
 });
 
@@ -452,9 +532,10 @@ router.post('/contact-me', authenticate, async (req, res, next) => {
     if (req.user.role !== 'OFFICER') return res.status(403).json({ error: 'Officers only' });
     if (Date.now() - (askedForContact.get(req.user.id) || 0) < 10 * 60 * 1000) return res.json({ told: true });
     const by = req.body.by === 'call' ? 'a call' : 'a text';
-    const texted = !!(await sendSms({ to: URGENT_PHONE, body: `Sam, DOB Live: ${fullName(req.user)} would like ${by} from you when you can.${theirNumber(req.user)}` }));
+    const sid = await sendSms({ to: URGENT_PHONE, body: `Sam, DOB Live: ${fullName(req.user)} would like ${by} from you when you can.${theirNumber(req.user)}` });
+    const texted = !!sid;
     if (texted) askedForContact.set(req.user.id, Date.now());
-    await recordWelfare(req.user, 'contact', { texted, called: false });
+    await recordWelfare(req.user, 'contact', { sid, texted, called: false });
     res.json({ told: texted });
   } catch (err) { next(err); }
 });

@@ -87,6 +87,43 @@ function SamHelp() {
   );
 }
 
+// ── Before first using Sam ───────────────────────────────────────────────────
+// The privacy wording comes from the server, which remembers who has read it. Until then Send is off,
+// but Urgent, the support numbers and asking David to get in touch all still work.
+function SamNotice({ onRead }) {
+  const [notice, setNotice] = useState(null);
+  const [state, setState] = useState('loading'); // loading | ready | saving | failed
+
+  function load() {
+    setState('loading');
+    api.control.notice().then(n => { if (n.seen) onRead(); else { setNotice(n); setState('ready'); } }).catch(() => setState('failed'));
+  }
+  useEffect(load, []);
+
+  async function read() {
+    setState('saving');
+    try { await api.control.noticeRead(notice.version); onRead(); }
+    catch { setState('failed'); }
+  }
+
+  if (state === 'loading') return null;
+  if (state === 'failed') return (
+    <div role="alert" style={cardStyle}>
+      <div>I couldn't get started just now. If it can't wait, press Urgent below, or ring the office on <a href={`tel:${OFFICE_PHONE.replace(/\s/g, '')}`} style={linkStyle}>{OFFICE_PHONE}</a>.</div>
+      <button type="button" onClick={load} style={{...goStyle,marginTop:'0.625rem'}}>Try again</button>
+    </div>
+  );
+  return (
+    <div style={cardStyle}>
+      <div style={{fontWeight:700,color:'#fff',fontSize:'1rem'}}>Before we start, how I use what you tell me</div>
+      <ul style={{listStyle:'disc',margin:'0.5rem 0 0.75rem',paddingLeft:'1.125rem',display:'flex',flexDirection:'column',gap:'0.5rem'}}>
+        {notice.lines.map(l => <li key={l}>{l}</li>)}
+      </ul>
+      <button type="button" disabled={state === 'saving'} onClick={read} style={goStyle}>OK, I've read this</button>
+    </div>
+  );
+}
+
 // ── One small thing at a time ────────────────────────────────────────────────
 // Off duty, Sam offers one thing, and the next only when the officer is ready. On duty the card stays folded,
 // so nobody is chased during a shift. The full list is there for anyone who asks to see it.
@@ -230,4 +267,4 @@ function SamFeelings({ firstName }) {
   );
 }
 
-export { SamFace, SamName, SamHelp, SamTodo, SamFeelings, SupportNumbers, AskDavid };
+export { SamFace, SamName, SamHelp, SamNotice, SamTodo, SamFeelings, SupportNumbers, AskDavid };

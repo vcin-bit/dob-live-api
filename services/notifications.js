@@ -16,14 +16,14 @@ function getSg() {
 /**
  * Send an SMS message.
  * @param {{ to: string, body: string }} opts
- * @returns {Promise<boolean>} true if it was accepted for sending, false on error or misconfiguration
+ * @returns {Promise<string|boolean>} Twilio's id for the text if it was accepted for sending, false on error or misconfiguration
  */
 async function sendSms({ to, body }) {
   const twilio = getTwilio();
   if (!twilio) { console.error('[notifications] Twilio not configured — SMS skipped'); return false; }
   try {
-    await twilio.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to });
-    return true;
+    const sent = await twilio.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to });
+    return sent?.sid || true;
   } catch (e) {
     console.error('[notifications] SMS failed:', e.message);
     return false;

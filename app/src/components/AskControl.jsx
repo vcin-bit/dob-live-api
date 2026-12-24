@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { SamFace, SamName, SamTodo, SamFeelings, SupportNumbers, AskDavid } from './Sam';
+import { SamFace, SamName, SamTodo, SamFeelings, SupportNumbers, AskDavid, SamNotice } from './Sam';
 
 // Button for Sam, the AI assistant that answers Ask Control. On the home screen it shows only at sites where it is switched on.
 // With offDuty it is shown before going on duty, and is not about any site.
@@ -40,6 +40,7 @@ function AskControlScreen({ user, site, offDuty }) {
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState(null);
+  const [noticeRead, setNoticeRead] = useState(false);
   const recognitionRef = useRef(null);
   const bottomRef = useRef(null);
   const SpeechRecognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
@@ -103,14 +104,15 @@ function AskControlScreen({ user, site, offDuty }) {
       </div>
 
       <div style={{flex:1,overflowY:'auto',display:'flex',flexDirection:'column',gap:'0.625rem',paddingBottom:'0.5rem'}}>
-        <SamTodo offDuty={!!offDuty} firstName={user.first_name} />
+        {!noticeRead && <SamNotice onRead={() => setNoticeRead(true)} />}
+        {noticeRead && <SamTodo offDuty={!!offDuty} firstName={user.first_name} />}
         <SamFeelings firstName={user.first_name} />
-        {messages.length === 0 && !sending && (
+        {noticeRead && messages.length === 0 && !sending && (
           <div style={{textAlign:'center',padding:'0.75rem 0.5rem',color:'rgba(255,255,255,0.6)',fontSize:'0.8125rem',lineHeight:1.6}}>
             {offDuty
-              ? `Hi ${user.first_name}, I'm Sam. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I don't know, I email your question to David. For questions about a site, ask once you are on duty.`
-              : `Hi ${user.first_name}, I'm Sam. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I don't know, I email your question to David.`}
-            <div style={{marginTop:'0.625rem'}}>We don't save what you type about how you're feeling. An AI company's computer reads what you type so I can answer. I tell David if you ask me to, or if I think someone may be in danger.</div>
+              ? `Hi ${user.first_name}, I'm Sam. Ask about your shifts, uniform, holiday or the app. I answer day and night. If I don't know, I email it to David with your words. For questions about a site, ask once you are on duty.`
+              : `Hi ${user.first_name}, I'm Sam. Ask anything about this site or the app, for example "what do I do if a contractor arrives?" I answer from the Assignment Instructions. If I don't know, I email it to David with your words.`}
+            <div style={{marginTop:'0.625rem'}}>We try not to save anything you type about how you're feeling. An AI company's computer reads what you type so I can answer. I tell David if you ask me to, or if I think someone may be in danger.</div>
           </div>
         )}
         {messages.map((m, i) => (
@@ -148,8 +150,8 @@ function AskControlScreen({ user, site, offDuty }) {
           placeholder={listening ? 'Listening…' : 'Type your question'}
           style={{flex:1,padding:'0.625rem',background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:'10px',color:'#fff',fontSize:'1rem',resize:'none',boxSizing:'border-box',fontFamily:'inherit'}} />
         <div style={{display:'flex',flexDirection:'column',gap:'0.375rem',flexShrink:0}}>
-          <button onClick={() => send(false)} disabled={sending || !text.trim()}
-            style={{padding:'0.5rem 0.875rem',background:'#1a52a8',border:'none',borderRadius:'8px',color:'#fff',fontSize:'0.8125rem',fontWeight:700,cursor:'pointer',opacity: sending || !text.trim() ? 0.5 : 1}}>Send</button>
+          <button onClick={() => send(false)} disabled={sending || !text.trim() || !noticeRead}
+            style={{padding:'0.5rem 0.875rem',background:'#1a52a8',border:'none',borderRadius:'8px',color:'#fff',fontSize:'0.8125rem',fontWeight:700,cursor:'pointer',opacity: sending || !text.trim() || !noticeRead ? 0.5 : 1}}>Send</button>
           <button onClick={() => { if (window.confirm('Send this as URGENT? I will text and ring David straight away. If anyone is in danger, call 999 first.')) send(true); }} disabled={sending || !text.trim()}
             style={{padding:'0.375rem 0.5rem',background:'rgba(239,68,68,0.15)',border:'1px solid rgba(239,68,68,0.4)',borderRadius:'8px',color:'#fca5a5',fontSize:'0.6875rem',fontWeight:700,cursor:'pointer',opacity: sending || !text.trim() ? 0.5 : 1}}>Urgent</button>
         </div>

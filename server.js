@@ -113,5 +113,8 @@ require('./services/leaveReminders').start();
 // Five-minute check that texts officers a reminder before a rostered shift.
 require('./services/shiftReminders').start();
 
+// Hourly check that wipes the wording of welfare texts at Twilio, and deletes welfare records after 6 months.
+require('./services/welfareCleanup').start();
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));

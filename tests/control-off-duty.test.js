@@ -12,10 +12,13 @@ function stub(path, exports) {
 let db, user, sms, emails, prompts, reply, sendOk;
 function from(table) {
   const tests = [];
-  let inserted = null, head = false, single = false, limit = Infinity;
+  let inserted = null, change = null, head = false, single = false, limit = Infinity;
   const q = {
     select: (_, o) => { head = !!o?.head; return q; },
     eq: (c, v) => { tests.push(r => r[c] === v); return q; },
+    neq: (c, v) => { tests.push(r => JSON.stringify(r[c] ?? []) !== (v === '{}' ? '[]' : v)); return q; },
+    update: v => { change = v; return q; },
+    upsert: row => q.insert(row),
     is: (c, v) => { tests.push(r => (r[c] ?? null) === v); return q; },
     in: (c, v) => { tests.push(r => v.includes(r[c])); return q; },
     gte: (c, v) => { tests.push(r => r[c] >= v); return q; },
@@ -27,12 +30,14 @@ function from(table) {
     single: () => { single = true; return q; },
     then: (ok, bad) => {
       const rows = inserted ? [inserted] : (db[table] || []).filter(r => tests.every(t => t(r))).slice(0, limit);
+      if (change) rows.forEach(r => Object.assign(r, change));
       return Promise.resolve({ data: head ? null : single ? rows[0] || null : rows, count: rows.length, error: null }).then(ok, bad);
     },
   };
   return q;
 }
-stub('../lib/supabase', { from });
+const rpcs = [];
+stub('../lib/supabase', { from, rpc: async n => { rpcs.push(n); return { error: null }; } });
 stub('../middleware/auth', {
   authenticate: (req, res, next) => { req.user = user; next(); },
   requireRole: () => (req, res, next) => next(),
@@ -182,14 +187,15 @@ beforeEach(() => { logs = []; console.error = (...a) => logs.push(a.join(' ')); 
 after(() => { console.error = realError; });
 const kept = () => JSON.stringify([db.control_messages, db.welfare_alerts || [], sms, emails, logs]);
 
-const RISKY = ['I want to die', 'i dont wanna be here anymore', 'I don’t want to be here any more', 'thinking of killing myself', 'feeling sucidal', 'might top myself', 'kms', "everyone's better off without me", 'I cant go on', 'my mate says he is suicidal'];
+const RISKY = ['I want to die', 'I don’t want to live any more', 'thinking of killing myself', 'feeling sucidal', 'might top myself', "everyone's better off without me", 'my mate says he is suicidal',
+  'I want to kill myself with a knife', "I've taken an overdose", "life isn't worth living", "I'm going to jump", 'someone is threatening to jump', 'he said he will kill himself', 'gonna jump in front of a train'];
 for (const [i, words] of RISKY.entries()) {
   test(`risk to life, off duty: "${words}" texts David, keeps no words and is not sent to the AI`, async () => {
     user.id = `o-risk-${i}`;
     const r = await ask({ question: `${words} PRIVATEWORDS` });
     assert.equal(r.status, 200); assert.equal(sms.length, 1); assert.equal(prompts.length, 0);
     assert.match(sms[0].body, /WELFARE.*Sam Example/);
-    assert.match(r.body.data.answer, /999.*116 123.*texted David.*can't tell if he has seen it/);
+    assert.match(r.body.data.answer, /999.*116 123.*texted David.*can't tell if it has been seen/);
     assert.deepEqual([db.control_messages.length, db.welfare_alerts.length, db.welfare_alerts[0].texted, db.welfare_alerts[0].called], [0, 1, true, false]);
     assert.doesNotMatch(kept(), /PRIVATEWORDS/);
   });
@@ -202,10 +208,68 @@ test('risk to life: over the limit, or spotted only by the AI, still texts David
   assert.equal(sms.length, 2); assert.match(r.body.data.answer, /116 123/);
   assert.doesNotMatch(JSON.stringify(r.body) + kept(), /AIWORDS/); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
 });
-test('risk to life with the Urgent button or a danger word goes out as urgent, details included', async () => {
+test('risk to life on duty, or with the AI down: same welfare route, words go nowhere', async () => {
+  onDuty();
+  for (const [i, words] of RISKY.entries()) {
+    db.shifts[0].officer_id = user.id = `o-duty-${i}`; sms = []; db.welfare_alerts = [];
+    reply = i % 2 ? new Error('down') : { outcome: 'office', answer: 'x' };
+    const r = await ask({ site_id: 's-1', question: `${words} PRIVATEWORDS` });
+    assert.equal(r.body.data.outcome, 'wellbeing', words); assert.match(sms[0].body, /WELFARE/); assert.equal(sms.length, 1);
+    assert.equal(db.welfare_alerts.length, 1); assert.equal(prompts.length, 0); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+  }
+});
+const UNCLEAR = ["I can't go on", 'i dont wanna be here anymore', 'the van has done 40 kms', "I've cut myself on broken glass", 'I hurt myself lifting the barrier', "I don't want to live in Dudley", "I don't want to be here"];
+test('unclear words: the AI judges them, and with the AI down David gets a welfare text without the words', async () => {
+  for (const [i, words] of UNCLEAR.entries()) {
+    const question = `${words} PRIVATEWORDS`;
+    user.id = `o-un-${i}`; sms = []; db.control_messages = []; db.welfare_alerts = [];
+    reply = { outcome: 'answered', answer: 'ok' };
+    assert.equal((await ask({ question })).body.data.outcome, 'answered', words); assert.equal(sms.length, 0, words);
+    assert.match(prompts.at(-1).system, /Judge which it is/);
+    db.control_messages = []; reply = { outcome: 'risk', answer: 'ok' };
+    await ask({ question }); assert.match(sms[0].body, /WELFARE/); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+    reply = new Error('down');
+    assert.match((await ask({ question })).body.data.answer, /116 123/); assert.equal(sms.length, 2); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+  }
+});
+test('unclear words with danger, on duty: David is alerted at once without the words, and gets them only if it is an emergency', async () => {
+  onDuty();
+  reply = { get outcome() { assert.equal(sms.length, 1); return 'risk'; }, answer: 'ok' };
+  await ask({ site_id: 's-1', question: "I can't go on, I have a knife PRIVATEWORDS" });
+  assert.equal(sms.length, 1); assert.match(sms[0].body, /WELFARE/); assert.doesNotMatch(kept(), /PRIVATEWORDS/);
+  reply = { outcome: 'urgent', answer: 'ok' };
+  const r = await ask({ site_id: 's-1', question: 'I cut myself fighting an intruder' });
+  assert.equal(r.body.data.outcome, 'urgent'); assert.match(sms[2].body, /URGENT.*intruder/);
+});
+test('ordinary messages are not treated as a risk, even with the AI down', async () => {
+  for (const question of ["I can't go on duty, the button is grey", 'cant go on the app', 'Van breakdown on site', 'depress the button', 'struggling with the gate']) {
+    reply = { outcome: 'answered', answer: 'ok' }; assert.equal((await ask({ question })).body.data.outcome, 'answered', question);
+    reply = new Error('down'); assert.equal((await ask({ question })).body.data.outcome, 'failed', question);
+  }
+  assert.equal(sms.length, 0);
+});
+test('the Urgent button sends the words to David, but a risk to life is still kept out of the record', async () => {
   user.id = 'o-both';
-  const r = await ask({ question: 'he has a knife and says he will kill himself, I want to die', urgent: true });
+  const r = await ask({ question: 'he has a knife and says he will kill himself', urgent: true });
   assert.match(sms[0].body, /URGENT.*knife/); assert.equal(r.body.data.outcome, 'urgent'); assert.match(r.body.data.answer, /999.*116 123/);
+  assert.equal(db.control_messages.length, 0); assert.equal(db.welfare_alerts.length, 1);
+  await ask({ question: 'there is a fire', urgent: true }); assert.equal(db.control_messages.length, 1);
+});
+test('notice: wording and version, remembered once read', async () => {
+  const get = async () => (await fetch(`${base}/notice`)).json();
+  const n = await get(); assert.equal(n.seen, false); assert.match(n.lines.join(' '), /Anthropic.*6 months/);
+  const post = version => fetch(`${base}/notice`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version }) });
+  assert.equal((await post('old')).status, 409); assert.equal((await post(n.version)).status, 200); assert.equal((await get()).seen, true);
+});
+test('clean-up: texts are wiped at Twilio after a day, a failure is tried again, and old records are deleted by the database', async () => {
+  const { wipeTexts, deleteOld } = require('../services/welfareCleanup');
+  const old = new Date(Date.now() - 25 * 3600e3).toISOString(), wiped = [];
+  db.welfare_alerts = [{ id: 1, text_ids: ['a', 'bad'], created_at: old }, { id: 2, text_ids: ['new'], created_at: new Date().toISOString() }, { id: 3, text_ids: [], created_at: old }, { id: 4, text_ids: ['gone'], created_at: old }];
+  stub('twilio', () => ({ messages: id => ({ update: async b => { if (id !== 'a') throw Object.assign(new Error('x'), { status: id === 'gone' ? 404 : 500 }); wiped.push([id, b]); } }) }));
+  process.env.TWILIO_ACCOUNT_SID = 'made-up'; process.env.TWILIO_AUTH_TOKEN = 'made-up';
+  try { await wipeTexts(); } finally { delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; }
+  assert.deepEqual(wiped, [['a', { body: '' }]]); assert.deepEqual(db.welfare_alerts.map(r => r.text_ids), [['bad'], ['new'], [], []]);
+  await deleteOld(); assert.deepEqual(rpcs, ['clear_old_welfare_alerts']);
 });
 test('welfare call: rings even straight after an urgent call, gives no name, and a failed call or text is not hidden', async () => {
   user.id = 'o-welfare';
