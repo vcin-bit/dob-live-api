@@ -45,7 +45,8 @@ const RISK_WORDS = new RegExp(`\\b(${[
 // and if it can't, David is alerted in the same way.
 const UNCLEAR_WORDS = /\b(can'?t (go on(?! (duty|shift|patrol|the app|dob live)\b)|carry on|take (it|this|any) ?(any ?)?more|do this any ?more)|kms|(hurt|harm|cut|burn)(ing|ting)? my ?self|(don'?t|do not) (want to|wanna) (live|be here|be around|carry on)|(going to|gonna|about to|threatening to|threatened to|wants? to) jump|(took|taken|taking|swallowed) (loads|lots|a lot|too many|a load|a bunch|all)( of)?( my| the)? (pills|tablets|meds|medication|painkillers|paracetamol)|say(ing)? goodbye|goodbye (all|everyone))\b/i;
 const WELLBEING_WORDS = /\b(depress(ed|ion)|anxi(ety|ous)|stressed|panic attacks?|mental health|not coping|can'?t cope|struggling (with my|to cope|mentally)|burn(t|ed) out|lonely|grie(f|ving)|bereave\w*|feel(ing)? (so |really |very )?(low|down|awful|hopeless)|(mental|nervous|emotional) breakdown)\b/i;
-const WELLBEING_REPLY = "Thank you for telling me. That sounds hard, and it's OK to say so. I'm an AI, not a counsellor, but the people below are good to talk to. I can also ask David to get in touch with you. That's up to you.";
+const FEELING_REPLY = "Thank you for telling me. That sounds hard, and it's OK to say so. I'm an AI, not a counsellor, but the people below are good to talk to.";
+const WELLBEING_REPLY = `${FEELING_REPLY} I can also ask David to get in touch with you. That's up to you.`;
 const RISK_REPLY = "I'm really glad you told me. You matter, and you don't have to face this on your own. If you're in danger, call 999 now. To talk to someone straight away, day or night, ring Samaritans free on 116 123.";
 const CANNOT_TELL = "I can't tell if it has been seen, so please don't wait.";
 
@@ -429,8 +430,8 @@ router.post('/ask', authenticate, async (req, res, next) => {
     let welfareSent = null; // once David has been alerted for this message, he is not alerted again
     const fixedReply = async risk => {
       noteFeeling(req.user.id);
-      const sent = risk ? welfareSent || await alertWelfare({ officer: req.user, site, claimedSite }) : null;
-      res.json({ data: { question, answer: risk ? `${RISK_REPLY} ${sayWelfareSent(sent)}` : WELLBEING_REPLY, source: null, outcome: 'wellbeing', support: true, reminders: [] } });
+      const sent = welfareSent || (risk ? await alertWelfare({ officer: req.user, site, claimedSite }) : null);
+      res.json({ data: { question, answer: sent ? `${risk ? RISK_REPLY : FEELING_REPLY} ${sayWelfareSent(sent)}` : WELLBEING_REPLY, source: null, outcome: 'wellbeing', support: true, reminders: [] } });
     };
     if (atRisk && !pressed) return await fixedReply(true);
     if (!mayBeUrgent && WELLBEING_WORDS.test(plain(question))) return await fixedReply(false);

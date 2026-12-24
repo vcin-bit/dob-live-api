@@ -240,6 +240,9 @@ test('unclear words with danger, on duty: David is alerted at once without the w
   reply = { outcome: 'answered', answer: 'The first aid box is in the hut.', source: 'x' }; sms = [];
   const plainAnswer = await ask({ site_id: 's-1', question: "I've cut myself and it is bleeding" });
   assert.match(sms[0].body, /WELFARE/); assert.match(plainAnswer.body.data.answer, /first aid box.*texted David/);
+  sms = []; reply = { outcome: 'wellbeing', answer: 'ok' };
+  const feelings = (await ask({ site_id: 's-1', question: "I've cut myself and it is bleeding" })).body.data.answer;
+  assert.equal(sms.length, 1); assert.match(feelings, /Thank you for telling me.*texted David/); assert.doesNotMatch(feelings, /I can also ask David|up to you/);
   sms = [{}]; reply = { outcome: 'urgent', answer: 'ok' };
   const r = await ask({ site_id: 's-1', question: 'I cut myself fighting an intruder' });
   assert.equal(r.body.data.outcome, 'urgent'); assert.match(sms[2].body, /URGENT.*intruder/);
