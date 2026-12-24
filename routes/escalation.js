@@ -5,6 +5,21 @@ const { sendSms, sendEmail } = require('../services/notifications');
 
 const ESCALATION_PHONE = process.env.ESCALATION_PHONE_1 || '+447587865219';
 
+const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
+
+// The database client reports a failure in its answer rather than throwing. True only if it saved.
+async function saved(what, query) {
+  let timer;
+  try {
+    const { error } = await Promise.race([
+      query,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), 8000); }),
+    ]);
+    if (error) throw new Error(error.message || 'database error');
+    return true;
+  } catch (e) { console.error(`[escalation] ${what} failed: ${e.message}`); return false; } finally { clearTimeout(timer); }
+}
+
 // getTwilio kept locally: escalation also makes voice calls (twilio.calls.create)
 // which require the raw Twilio client beyond what the shared sendSms helper covers.
 function getTwilio() {
@@ -26,8 +41,15 @@ router.post('/check-call', authenticate, async (req, res, next) => {
       return res.status(403).json({ error: 'Invalid PIN' });
     }
 
+    // Duress: the alert goes first and doesn't wait for anything else, so a database fault can't
+    // stop it and the officer's screen takes no longer than usual.
+    if (isDuress) {
+      triggerEscalation(officer, req.body.site_id, 'DURESS', `DURESS PIN entered by ${officer.first_name} ${officer.last_name}`, lat, lng)
+        .catch(e => console.error('[escalation] duress alert failed:', e.message));
+    }
+
     // Always log as OK (even duress — so attacker sees normal response)
-    await supabase.from('occurrence_logs').insert({
+    const isSaved = await saved('save check call', supabase.from('occurrence_logs').insert({
       company_id: officer.company_id,
       site_id: req.body.site_id || null,
       shift_id: req.body.shift_id || null,
@@ -38,16 +60,16 @@ router.post('/check-call', authenticate, async (req, res, next) => {
       occurred_at: new Date().toISOString(),
       latitude: lat || null, longitude: lng || null,
       type_data: { check_call: true, duress: isDuress },
-    });
+    }));
 
-    // Reset safety alert level on the active shift
-    if (req.body.shift_id) {
-      await supabase.from('shifts').update({ safety_alert_level: 0, last_safety_alert_at: null }).eq('id', req.body.shift_id);
+    // Never tell an officer a check was logged when it wasn't. Duress still sees the normal screen.
+    if (!isSaved && !isDuress) {
+      return res.status(503).json({ error: 'Your safety check was NOT saved. Please try again. If it still fails, ring the office.' });
     }
 
-    // If duress — silently trigger escalation
-    if (isDuress) {
-      await triggerEscalation(officer, req.body.site_id, 'DURESS', `DURESS PIN entered by ${officer.first_name} ${officer.last_name}`, lat, lng);
+    // Reset safety alert level on the officer's own shift. The five-minute check also does this.
+    if (isSaved && req.body.shift_id) {
+      await saved('reset alert level', supabase.from('shifts').update({ safety_alert_level: 0, last_safety_alert_at: null }).eq('id', req.body.shift_id).eq('officer_id', officer.id));
     }
 
     // Always respond OK (officer sees normal confirmation)
@@ -61,7 +83,9 @@ router.post('/panic', authenticate, async (req, res, next) => {
     const officer = req.user;
     const { lat, lng, site_id, shift_id } = req.body;
 
-    await supabase.from('occurrence_logs').insert({
+    const alert = triggerEscalation(officer, site_id, 'PANIC', `PANIC BUTTON activated by ${officer.first_name} ${officer.last_name}`, lat, lng);
+
+    await saved('save panic', supabase.from('occurrence_logs').insert({
       company_id: officer.company_id,
       site_id: site_id || null,
       shift_id: shift_id || null,
@@ -72,9 +96,9 @@ router.post('/panic', authenticate, async (req, res, next) => {
       occurred_at: new Date().toISOString(),
       latitude: lat || null, longitude: lng || null,
       type_data: { panic: true },
-    });
+    }));
 
-    await triggerEscalation(officer, site_id, 'PANIC', `PANIC BUTTON activated by ${officer.first_name} ${officer.last_name}`, lat, lng);
+    if (!await alert) return res.status(502).json({ error: 'SOS not sent' });
 
     res.json({ success: true });
   } catch (err) { next(err); }
@@ -145,50 +169,61 @@ async function getW3W(lat, lng) {
   const key = process.env.W3W_API_KEY || process.env.VITE_W3W_API_KEY;
   if (!key) return null;
   try {
-    const res = await fetch(`https://api.what3words.com/v3/convert-to-3wa?coordinates=${lat}%2C${lng}&language=en&format=json&key=${key}`);
+    const res = await fetch(`https://api.what3words.com/v3/convert-to-3wa?coordinates=${lat}%2C${lng}&language=en&format=json&key=${key}`, { signal: AbortSignal.timeout(3000) });
     const data = await res.json();
     return data.words || null;
   } catch { return null; }
 }
 
 // ── Escalation helper ───────────────────────────────────────────────────────
+// Texts and rings control. If neither goes through, control is emailed instead.
+// True if control was told by at least one of them.
 async function triggerEscalation(officer, siteId, type, message, lat, lng) {
-  const twilio = getTwilio();
-  if (!twilio) { console.error('Twilio not configured'); return; }
-
-  // Get site name
-  let siteName = 'Unknown site';
-  if (siteId) {
-    const { data: site } = await supabase.from('sites').select('name, escalation_phone').eq('id', siteId).single();
-    if (site) siteName = site.name;
-  }
-
-  // Get What3Words location
-  const w3w = await getW3W(lat, lng);
-  const locationInfo = w3w ? `Location: what 3 words: ${w3w.replace(/\./g, ', ')}` : (lat ? `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}` : '');
-
+  // Site name and what3words are extras: neither may hold the alert up or stop it
+  const [siteName, w3w] = await Promise.all([lookUpSiteName(siteId), getW3W(lat, lng)]);
+  const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+  const gps = hasGps ? `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}` : '';
+  const locationInfo = w3w ? `Location: what 3 words: ${w3w.replace(/\./g, ', ')}` : gps;
+  const smsLocation = w3w ? `Location: ///${w3w}` : gps;
   const fullMessage = `${message} at ${siteName}`;
-  const smsLocation = w3w ? `Location: ///${w3w}` : (lat ? `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}` : '');
 
-  // SMS to escalation number
-  try {
-    await twilio.messages.create({
+  const twilio = getTwilio();
+  if (!twilio) console.error('Twilio not configured');
+  const send = async (what, fn) => {
+    if (!twilio) return false;
+    try { await fn(); console.log(`Escalation ${what} sent: ${type}`); return true; } catch (e) { console.error(`Escalation ${what} failed:`, e.message); return false; }
+  };
+  const [texted, called] = await Promise.all([
+    send('SMS', () => twilio.messages.create({
       body: `Risk Secured NCC ALERT: ${fullMessage}. ${smsLocation}. Immediate action required.`,
       from: process.env.TWILIO_PHONE_NUMBER,
       to: ESCALATION_PHONE,
-    });
-    console.log(`Escalation SMS sent: ${fullMessage}`);
-  } catch (e) { console.error('Escalation SMS failed:', e.message); }
-
-  // Auto-dial escalation number with voice message
-  try {
-    await twilio.calls.create({
+    })),
+    send('call', () => twilio.calls.create({
       twiml: `<Response><Say voice="Polly.Amy" language="en-GB">This is Risk Secured emergency national command centre. ${fullMessage}. ${locationInfo}. Immediate welfare check required. Repeating. ${fullMessage}. ${locationInfo}.</Say></Response>`,
       from: process.env.TWILIO_PHONE_NUMBER,
       to: ESCALATION_PHONE,
-    });
-    console.log(`Escalation call initiated: ${fullMessage}`);
-  } catch (e) { console.error('Escalation call failed:', e.message); }
+    })),
+  ]);
+  if (texted || called) return true;
+  const safe = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  return await sendEmail({
+    to: OFFICE_EMAIL,
+    subject: `URGENT: ${type} alert from DOB Live`,
+    html: `<p><strong>${safe(fullMessage)}</strong></p><p>${safe(smsLocation)}</p><p>The text and call did not go through. Immediate action required.</p>`,
+  }) === true;
+}
+
+async function lookUpSiteName(siteId) {
+  if (!siteId) return 'Unknown site';
+  let timer;
+  try {
+    const { data } = await Promise.race([
+      supabase.from('sites').select('name').eq('id', siteId).single(),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), 3000); }),
+    ]);
+    return data?.name || 'Unknown site';
+  } catch { return 'Unknown site'; } finally { clearTimeout(timer); }
 }
 
 // POST /api/escalation/cron-check — called by cron every 5 mins

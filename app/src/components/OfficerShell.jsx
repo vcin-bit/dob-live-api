@@ -884,7 +884,13 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
             if (!confirm('ACTIVATE PANIC ALERT? This will immediately alert the control room.')) return;
             let lat, lng;
             try { const p = await new Promise((r,j) => navigator.geolocation.getCurrentPosition(r,j,{timeout:5000})); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
-            try { await api.escalation.panic({ site_id: site?.id, shift_id: shift?.id, lat, lng }); } catch {}
+            const sos = () => api.escalation.panic({ site_id: site?.id, shift_id: shift?.id, lat, lng });
+            try {
+              await sos().catch(sos); // one more go if the first fails
+              alert('SOS sent to control. If you are in danger, ring 999.');
+            } catch {
+              alert('SOS NOT SENT. If you are in danger, ring 999 now. Then ring the office.');
+            }
           }} style={{flex:1,padding:'0.875rem',background:'rgba(239,68,68,0.2)',border:'2px solid rgba(239,68,68,0.5)',borderRadius:'10px',color:'#ef4444',fontSize:'0.9375rem',fontWeight:700,cursor:'pointer'}}>
             🚨 SOS
           </button>
