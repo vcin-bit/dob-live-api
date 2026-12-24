@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { ownLicence } = require('../lib/ownLicence');
 
 // GET /api/users/me — current user profile
 router.get('/me', authenticate, async (req, res, next) => {
@@ -27,8 +28,11 @@ router.get('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER
 // PATCH /api/users/me — update own profile
 router.patch('/me', authenticate, async (req, res, next) => {
   try {
-    const selfAllowed = ['first_name', 'last_name', 'phone', 'sia_licence_number', 'sia_licence_type', 'sia_expiry_date', 'sia_licence_type_2', 'sia_licence_number_2', 'sia_expiry_date_2', 'bs7858_clearance_date', 'bs7858_expiry_date'];
+    const selfAllowed = ['first_name', 'last_name', 'phone', 'sia_licence_number', 'sia_licence_type', 'sia_expiry_date', 'sia_licence_type_2', 'sia_licence_number_2', 'sia_expiry_date_2'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([k]) => selfAllowed.includes(k)));
+
+    const licence = ownLicence(req.user, updates);
+    if (licence.error) return res.status(400).json({ error: licence.error });
 
     const { data, error } = await supabase
       .from('users')

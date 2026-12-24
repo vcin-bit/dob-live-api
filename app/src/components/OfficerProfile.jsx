@@ -11,7 +11,13 @@ export default function OfficerProfile({ user }) {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState(user);
+  // The main licence can be filled in once. After that only a manager can change it.
+  const numberLocked = /^\d{16}$/.test(saved?.sia_licence_number || '');
+  const expiryLocked = !!saved?.sia_expiry_date;
   const [form, setForm] = useState({
+    sia_licence_number: '',
+    sia_expiry_date: '',
     first_name: user?.first_name || '',
     last_name:  user?.last_name  || '',
     phone:      user?.phone      || '',
@@ -30,7 +36,10 @@ export default function OfficerProfile({ user }) {
       if (!payload.sia_expiry_date_2) payload.sia_expiry_date_2 = null;
       if (!payload.sia_licence_number_2) payload.sia_licence_number_2 = null;
       if (!payload.sia_licence_type_2) payload.sia_licence_type_2 = null;
-      await api.users.updateMe(payload);
+      if (numberLocked || !payload.sia_licence_number.trim()) delete payload.sia_licence_number;
+      if (expiryLocked || !payload.sia_expiry_date) delete payload.sia_expiry_date;
+      const res = await api.users.updateMe(payload);
+      if (res?.data) setSaved(res.data);
       setSuccess('✓ Profile saved');
       setTimeout(() => setSuccess(''), 3000);
     } catch (e) { setError(e.message); }
@@ -70,8 +79,6 @@ export default function OfficerProfile({ user }) {
         <span style={{color:'rgba(255,255,255,0.3)',fontSize:'1.25rem'}}>→</span>
       </Link>
 
-      {error && <div style={{background:'rgba(239,68,68,0.1)',border:'1px solid rgba(239,68,68,0.3)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#ef4444',marginBottom:'12px'}}>{error}</div>}
-      {success && <div style={{background:'rgba(74,222,128,0.1)',border:'1px solid rgba(74,222,128,0.25)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#4ade80',marginBottom:'12px'}}>{success}</div>}
 
       {/* Name & Phone */}
       <div style={{marginBottom:'10px'}}>
@@ -99,16 +106,27 @@ export default function OfficerProfile({ user }) {
         </div>
         <div style={{marginBottom:'8px'}}>
           <label style={lbl}>Licence Number</label>
-          <div style={{fontSize:'13px',color:'rgba(255,255,255,0.5)',fontFamily:'monospace',padding:'11px 12px',background:'rgba(255,255,255,0.03)',borderRadius:'8px',border:'1px solid rgba(255,255,255,0.06)'}}>
-            {user?.sia_licence_number || 'Not set — contact your manager'}
-          </div>
+          {numberLocked ? (
+            <div style={{fontSize:'13px',color:'rgba(255,255,255,0.5)',fontFamily:'monospace',padding:'11px 12px',background:'rgba(255,255,255,0.03)',borderRadius:'8px',border:'1px solid rgba(255,255,255,0.06)'}}>
+              {saved.sia_licence_number}
+            </div>
+          ) : (
+            <input value={form.sia_licence_number} onChange={e=>f('sia_licence_number',e.target.value)} inputMode="numeric" autoComplete="off" aria-label="SIA licence number" placeholder="16-digit number" style={inp} />
+          )}
         </div>
         <div>
           <label style={lbl}>Expiry Date</label>
-          <div style={{fontSize:'13px',color: user?.sia_expiry_date && new Date(user.sia_expiry_date) < new Date() ? '#ef4444' : 'rgba(255,255,255,0.5)',padding:'11px 12px',background:'rgba(255,255,255,0.03)',borderRadius:'8px',border:'1px solid rgba(255,255,255,0.06)'}}>
-            {user?.sia_expiry_date ? new Date(user.sia_expiry_date).toLocaleDateString('en-GB',{timeZone:'Europe/London'}) : 'Not set'}
-            {user?.sia_expiry_date && new Date(user.sia_expiry_date) < new Date() && ' (EXPIRED)'}
-          </div>
+          {expiryLocked ? (
+            <div style={{fontSize:'13px',color: new Date(saved.sia_expiry_date) < new Date() ? '#ef4444' : 'rgba(255,255,255,0.5)',padding:'11px 12px',background:'rgba(255,255,255,0.03)',borderRadius:'8px',border:'1px solid rgba(255,255,255,0.06)'}}>
+              {new Date(saved.sia_expiry_date).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}
+              {new Date(saved.sia_expiry_date) < new Date() && ' (EXPIRED)'}
+            </div>
+          ) : (
+            <input type="date" value={form.sia_expiry_date} onChange={e=>f('sia_expiry_date',e.target.value)} aria-label="SIA licence expiry date" style={inp} />
+          )}
+        </div>
+        <div style={{fontSize:'11px',color:'rgba(255,255,255,0.45)',marginTop:'8px',lineHeight:1.5}}>
+          {numberLocked && expiryLocked ? 'Need to change your number or expiry date? Ask your manager.' : 'Copy these from your SIA licence and check them before you save. Once saved, only your manager can change them.'}
         </div>
       </div>
 
@@ -132,6 +150,8 @@ export default function OfficerProfile({ user }) {
         </div>
       </div>
 
+      {error && <div style={{background:'rgba(239,68,68,0.1)',border:'1px solid rgba(239,68,68,0.3)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#ef4444',marginBottom:'12px'}}>{error}</div>}
+      {success && <div style={{background:'rgba(74,222,128,0.1)',border:'1px solid rgba(74,222,128,0.25)',borderRadius:'8px',padding:'10px',fontSize:'13px',color:'#4ade80',marginBottom:'12px'}}>{success}</div>}
       <button onClick={saveProfile} disabled={saving}
         style={{width:'100%',padding:'14px',background:'#1a52a8',border:'none',borderRadius:'10px',color:'#fff',fontSize:'14px',fontWeight:700,cursor:'pointer',marginBottom:'20px',letterSpacing:'0.02em'}}>
         {saving ? 'SAVING...' : 'SAVE PROFILE'}
