@@ -10,7 +10,7 @@ const { toE164 } = require('./shiftReminders');
 
 const TICK_MS = 5 * 60 * 1000;
 const MIN = 60 * 1000;
-const SETTLE_IN_MINS = 30;    // officers who have just come on duty get this long before the first alert
+const SETTLE_IN_MINS = 30;    // officers who have just come on duty get this long before their first alert
 const IN_PROGRESS_MINS = 60;  // a patrol left running for longer than this was probably never ended
 
 function getTwilio() {
@@ -29,7 +29,8 @@ function patrolStatus({ sessions, onDuty, gapMins, minMins }, now = new Date()) 
   if (!onDuty.length) return null;
   // Rounded the same way as the "Patrol completed in N minutes" log the officer sees
   const lasted = s => Math.round((new Date(s.ended_at) - new Date(s.started_at)) / MIN);
-  const ended = sessions.filter(s => s.status === 'completed' && s.started_at && s.ended_at);
+  // 'ended' is a patrol closed by starting another one
+  const ended = sessions.filter(s => ['completed', 'ended'].includes(s.status) && s.started_at && s.ended_at);
   const last = Math.max(0, ...ended.filter(s => lasted(s) >= minMins).map(s => +new Date(s.ended_at)));
   const signOn = Math.min(...onDuty.map(s => +new Date(s.checked_in_at || s.start_time)));
   const due = last ? Math.max(last + gapMins * MIN, signOn + SETTLE_IN_MINS * MIN) : signOn + gapMins * MIN;
@@ -46,9 +47,11 @@ function patrolStatus({ sessions, onDuty, gapMins, minMins }, now = new Date()) 
 async function siteStatus(playbook, now = new Date()) {
   const gapMins = Math.round(Number(playbook.patrol_frequency_hours) * 60);
   if (!(gapMins > 0)) return { status: null, onDuty: [] };
-  const onDuty = await rows('read shifts', supabase.from('shifts')
-    .select('id, start_time, checked_in_at, officer:users!shifts_officer_id_fkey(id, first_name, phone)')
+  const active = await rows('read shifts', supabase.from('shifts')
+    .select('id, start_time, end_time, checked_in_at, officer:users!shifts_officer_id_fkey(id, first_name, phone)')
     .eq('site_id', playbook.site_id).eq('company_id', playbook.company_id).eq('status', 'ACTIVE'));
+  // Someone who forgot to sign off is not on duty any more, and must not be texted at home
+  const onDuty = active.filter(s => !s.end_time || new Date(s.end_time) > now);
   if (!onDuty.length) return { status: null, onDuty };
   const sessions = await rows('read patrols', supabase.from('patrol_sessions')
     .select('started_at, ended_at, status')
@@ -80,7 +83,7 @@ async function runPatrolAlerts(now = new Date()) {
       const dueAt = new Date(+new Date(status.due_at) + Math.floor(late / gap) * gap).toISOString();
       for (const shift of onDuty) {
         const to = toE164(shift.officer?.phone);
-        if (!to) continue;
+        if (!to || now - new Date(shift.checked_in_at || shift.start_time) < SETTLE_IN_MINS * MIN) continue;
         const body = alertText({ firstName: shift.officer.first_name, siteName: playbook.site?.name, status });
         // Record first: the unique key means only one process ever sends this one
         const { data: saved, error } = await supabase.from('patrol_alerts')

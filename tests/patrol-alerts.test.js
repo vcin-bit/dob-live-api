@@ -89,3 +89,22 @@ test('a text that fails is tried again at the next check, and a database fault i
   textsDown = false; await runPatrolAlerts(at(125)); assert.equal(texts.length, 2);
   failTable = 'patrol_sessions'; await assert.rejects(runPatrolAlerts(at(300)), /read patrols/); assert.equal(texts.length, 2);
 });
+
+test('nobody is texted after their shift has ended, even if they never signed off', async () => {
+  db.shifts[0].end_time = iso(110); db.shifts[1].end_time = iso(400);
+  patrol(10, 30);
+  await runPatrolAlerts(at(120)); assert.deepEqual(texts.map(t => t.to), ['+447000000002']);
+  texts = []; await runPatrolAlerts(at(700)); assert.equal(texts.length, 0);
+});
+
+test('an officer joining a colleague gets 30 minutes before a text', async () => {
+  db.shifts[1].checked_in_at = iso(110); patrol(10, 30);
+  await runPatrolAlerts(at(120)); assert.deepEqual(texts.map(t => t.to), ['+447000000001']);
+  await runPatrolAlerts(at(140)); assert.deepEqual(texts.map(t => t.to), ['+447000000001', '+447000000002']);
+});
+
+test('a long enough patrol closed by starting another still counts', async () => {
+  patrol(10, 30); patrol(80, 98, 'ended');
+  await runPatrolAlerts(at(187)); assert.equal(texts.length, 0);
+  await runPatrolAlerts(at(188)); assert.equal(texts.length, 2);
+});

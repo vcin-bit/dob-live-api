@@ -49,7 +49,7 @@ export default function PlaybookAlerts({ user, site, shift, lastPatrolTime, onTa
     let stopped = false;
     const load = () => api.patrols.due(site.id).then(res => { if (!stopped) setPatrolDue(res.data || null); }).catch(() => {});
     load();
-    const timer = setInterval(load, 2 * 60 * 1000);
+    const timer = setInterval(load, 5 * 60 * 1000);
     return () => { stopped = true; clearInterval(timer); };
   }, [playbook, shift?.id, site?.id, lastPatrolTime]);
 
