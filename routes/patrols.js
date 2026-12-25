@@ -89,7 +89,7 @@ router.delete('/routes/:id', authenticate, requireRole('SUPER_ADMIN','COMPANY','
 router.get('/due', authenticate, async (req, res, next) => {
   try {
     const { data: playbook, error } = await supabase.from('site_playbooks')
-      .select('site_id, company_id, patrol_frequency_hours, patrol_min_minutes')
+      .select('site_id, company_id, patrol_frequency_hours, patrol_alert_minutes, patrol_min_minutes, patrol_short_ignored')
       .eq('site_id', req.query.site_id).eq('company_id', req.user.company_id)
       .eq('patrol_alerts_enabled', true).maybeSingle();
     if (error) throw error;

@@ -1,5 +1,5 @@
-// Patrol alerts: if nobody at a site has finished a long enough patrol within the site's patrol
-// frequency, everyone on duty there is texted. The officer app shows the same thing from
+// Patrol alerts: if nobody at a site has finished a patrol for patrol_alert_minutes (or the
+// site's patrol frequency, if that is blank), everyone on duty there is texted. The officer app shows the same thing from
 // GET /api/patrols/due. Off for a site until site_playbooks.patrol_alerts_enabled is true.
 //
 // Runs on its own five-minute timer inside the API, apart from the safety checks, so a fault here
@@ -25,13 +25,14 @@ async function rows(what, query) {
 }
 
 // When the next patrol is due. sessions: the site's recent patrols. onDuty: its ACTIVE shifts.
-function patrolStatus({ sessions, onDuty, gapMins, minMins }, now = new Date()) {
+function patrolStatus({ sessions, onDuty, gapMins, minMins, ignoreShort }, now = new Date()) {
   if (!onDuty.length) return null;
   // Rounded the same way as the "Patrol completed in N minutes" log the officer sees
   const lasted = s => Math.round((new Date(s.ended_at) - new Date(s.started_at)) / MIN);
   // 'ended' is a patrol closed by starting another one
   const ended = sessions.filter(s => ['completed', 'ended'].includes(s.status) && s.started_at && s.ended_at);
-  const last = Math.max(0, ...ended.filter(s => lasted(s) >= minMins).map(s => +new Date(s.ended_at)));
+  const counts = ignoreShort ? minMins : 1; // under a minute is a patrol started by mistake
+  const last = Math.max(0, ...ended.filter(s => lasted(s) >= counts).map(s => +new Date(s.ended_at)));
   const signOn = Math.min(...onDuty.map(s => +new Date(s.checked_in_at || s.start_time)));
   const due = last ? Math.max(last + gapMins * MIN, signOn + SETTLE_IN_MINS * MIN) : signOn + gapMins * MIN;
   return {
@@ -40,12 +41,12 @@ function patrolStatus({ sessions, onDuty, gapMins, minMins }, now = new Date()) 
     min_minutes: minMins,
     in_progress: sessions.some(s => String(s.status).toLowerCase() === 'active' && now - new Date(s.started_at) < IN_PROGRESS_MINS * MIN),
     // A patrol was done since, but it was too short to count
-    too_short: ended.some(s => lasted(s) < minMins && +new Date(s.ended_at) > Math.max(last, signOn)),
+    too_short: !!ignoreShort && ended.some(s => lasted(s) < counts && +new Date(s.ended_at) > Math.max(last, signOn)),
   };
 }
 
 async function siteStatus(playbook, now = new Date()) {
-  const gapMins = Math.round(Number(playbook.patrol_frequency_hours) * 60);
+  const gapMins = playbook.patrol_alert_minutes || Math.round(Number(playbook.patrol_frequency_hours) * 60);
   if (!(gapMins > 0)) return { status: null, onDuty: [] };
   const active = await rows('read shifts', supabase.from('shifts')
     .select('id, start_time, end_time, checked_in_at, officer:users!shifts_officer_id_fkey(id, first_name, phone)')
@@ -58,7 +59,7 @@ async function siteStatus(playbook, now = new Date()) {
     .eq('site_id', playbook.site_id).eq('company_id', playbook.company_id)
     .gte('started_at', new Date(now - 24 * 60 * MIN).toISOString())
     .order('started_at', { ascending: false }).limit(200));
-  return { status: patrolStatus({ sessions, onDuty, gapMins, minMins: playbook.patrol_min_minutes || 1 }, now), onDuty };
+  return { status: patrolStatus({ sessions, onDuty, gapMins, minMins: playbook.patrol_min_minutes || 1, ignoreShort: playbook.patrol_short_ignored }, now), onDuty };
 }
 
 function alertText({ firstName, siteName, status }) {
@@ -69,7 +70,7 @@ function alertText({ firstName, siteName, status }) {
 
 async function runPatrolAlerts(now = new Date()) {
   const playbooks = await rows('read sites', supabase.from('site_playbooks')
-    .select('site_id, company_id, patrol_frequency_hours, patrol_min_minutes, site:sites(id, name)')
+    .select('site_id, company_id, patrol_frequency_hours, patrol_alert_minutes, patrol_min_minutes, patrol_short_ignored, site:sites(id, name)')
     .eq('patrol_alerts_enabled', true));
   const twilio = getTwilio();
   let sent = 0;

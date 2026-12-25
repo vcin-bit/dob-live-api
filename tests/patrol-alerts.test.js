@@ -36,7 +36,7 @@ beforeEach(() => {
   texts = []; textsDown = false; failTable = null;
   const shift = (id, phone) => ({ id: `sh-${id}`, site_id: 's', company_id: 'c', status: 'ACTIVE', start_time: iso(0), checked_in_at: iso(0), officer: { id, first_name: id, phone } });
   db = {
-    site_playbooks: [{ site_id: 's', company_id: 'c', patrol_frequency_hours: '1.5', patrol_min_minutes: 15, patrol_alerts_enabled: true, site: { name: 'Example Park' } }],
+    site_playbooks: [{ site_id: 's', company_id: 'c', patrol_frequency_hours: '1.5', patrol_min_minutes: 15, patrol_short_ignored: true, patrol_alerts_enabled: true, site: { name: 'Example Park' } }],
     shifts: [shift('Ann', '07000000001'), shift('Bob', '07000000002')], patrol_sessions: [], patrol_alerts: [],
   };
 });
@@ -107,4 +107,12 @@ test('a long enough patrol closed by starting another still counts', async () =>
   patrol(10, 30); patrol(80, 98, 'ended');
   await runPatrolAlerts(at(187)); assert.equal(texts.length, 0);
   await runPatrolAlerts(at(188)); assert.equal(texts.length, 2);
+});
+
+test('unless short ones are ignored, any patrol of a minute or more resets the clock, and the text still asks for 15 minutes', async () => {
+  Object.assign(db.site_playbooks[0], { patrol_alert_minutes: 80, patrol_short_ignored: false });
+  patrol(10, 30); patrol(90, 98); patrol(150, 150);
+  await runPatrolAlerts(at(177)); assert.equal(texts.length, 0);
+  await runPatrolAlerts(at(178)); assert.equal(texts.length, 2);
+  assert.match(texts[0].body, /It must last at least 15 minutes/); assert.doesNotMatch(texts[0].body, /doesn't count/);
 });
