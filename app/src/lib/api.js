@@ -348,6 +348,7 @@ export const api = {
     createRoute:   (siteId, name, instructions, checkpoints) => request('/api/patrols/routes', { method:'POST', body: JSON.stringify({ site_id: siteId, name, instructions, checkpoints }) }),
     updateRoute:   (id, name, instructions, checkpoints) => request(`/api/patrols/routes/${id}`, { method:'PUT', body: JSON.stringify({ name, instructions, checkpoints }) }),
     deleteRoute:   (id) => request(`/api/patrols/routes/${id}`, { method:'DELETE' }),
+    due:           (siteId) => request(`/api/patrols/due?site_id=${siteId}`),
     startSession:  (siteId, routeId) => request('/api/patrols/sessions/start', { method:'POST', body: JSON.stringify({ site_id: siteId, route_id: routeId }) }),
     gps:           (sessionId, lat, lng) => request(`/api/patrols/sessions/${sessionId}/gps`, { method:'PATCH', body: JSON.stringify({ lat, lng }) }),
     checkpoint:    (sessionId, checkpointId, name, lat, lng) => request(`/api/patrols/sessions/${sessionId}/checkpoint`, { method:'PATCH', body: JSON.stringify({ checkpoint_id: checkpointId, checkpoint_name: name, lat, lng }) }),

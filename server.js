@@ -116,5 +116,8 @@ require('./services/shiftReminders').start();
 // Five-minute check for officers on duty whose safety check is overdue.
 require('./services/safetyChecks').start();
 
+// Five-minute check that texts officers on duty when the site's next patrol is overdue.
+require('./services/patrolAlerts').start();
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));

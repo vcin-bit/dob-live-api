@@ -9,6 +9,8 @@ export default function PlaybookAlerts({ user, site, shift, lastPatrolTime, onTa
   const [activeAlert, setActiveAlert] = useState(null); // current popup
   const [patrolWarning, setPatrolWarning] = useState(null); // 15/10/5/NOW
   const [patrolMinutes, setPatrolMinutes] = useState(null);
+  // Sites with patrol alerts on: the server says when the next patrol is due, counting everyone's patrols
+  const [patrolDue, setPatrolDue] = useState(null);
   const firedTasksRef = useRef(new Set());
   const patrolTimerRef = useRef(null);
 
@@ -42,6 +44,15 @@ export default function PlaybookAlerts({ user, site, shift, lastPatrolTime, onTa
     return () => clearInterval(interval);
   }, [tasks, shift]);
 
+  useEffect(() => {
+    if (!playbook?.patrol_alerts_enabled || !shift) { setPatrolDue(null); return; }
+    let stopped = false;
+    const load = () => api.patrols.due(site.id).then(res => { if (!stopped) setPatrolDue(res.data || null); }).catch(() => {});
+    load();
+    const timer = setInterval(load, 2 * 60 * 1000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [playbook, shift?.id, site?.id, lastPatrolTime]);
+
   // Patrol countdown
   useEffect(() => {
     if (!playbook?.patrol_frequency_hours || !shift) return;
@@ -51,10 +62,11 @@ export default function PlaybookAlerts({ user, site, shift, lastPatrolTime, onTa
       const freq = playbook.patrol_frequency_hours * 60; // in minutes
       const last = lastPatrolTime ? new Date(lastPatrolTime) : new Date(shift.checked_in_at || shift.start_time);
       const elapsed = (Date.now() - last.getTime()) / 60000;
-      const remaining = Math.max(0, freq - elapsed);
+      const remaining = Math.max(0, patrolDue ? (new Date(patrolDue.due_at) - Date.now()) / 60000 : freq - elapsed);
       setPatrolMinutes(Math.round(remaining));
 
-      if (remaining <= 0) setPatrolWarning('NOW');
+      if (patrolDue?.in_progress) setPatrolWarning(null);
+      else if (remaining <= 0) setPatrolWarning('NOW');
       else if (remaining <= 5) setPatrolWarning('5');
       else if (remaining <= 10) setPatrolWarning('10');
       else if (remaining <= 15) setPatrolWarning('15');
@@ -64,7 +76,7 @@ export default function PlaybookAlerts({ user, site, shift, lastPatrolTime, onTa
     checkPatrol();
     patrolTimerRef.current = setInterval(checkPatrol, 60000);
     return () => clearInterval(patrolTimerRef.current);
-  }, [playbook, shift, lastPatrolTime]);
+  }, [playbook, shift, lastPatrolTime, patrolDue]);
 
   async function dismissTask(task) {
     // Auto-create a log entry for the completed task
@@ -103,7 +115,10 @@ export default function PlaybookAlerts({ user, site, shift, lastPatrolTime, onTa
               <div style={{fontSize:'13px',fontWeight:700,color:'#fff'}}>
                 {patrolWarning === 'NOW' ? '🚨 PATROL OVERDUE — START NOW' : `⏰ Patrol due in ${patrolMinutes} min${patrolMinutes!==1?'s':''}`}
               </div>
-              <div style={{fontSize:'11px',color:'rgba(255,255,255,0.7)'}}>{playbook.patrol_type}</div>
+              <div style={{fontSize:'11px',color: patrolDue?.min_minutes > 1 ? '#fff' : 'rgba(255,255,255,0.7)'}}>
+                {!(patrolDue?.min_minutes > 1) ? playbook.patrol_type
+                  : patrolDue.too_short ? `Last one was under ${patrolDue.min_minutes} min` : `At least ${patrolDue.min_minutes} min`}
+              </div>
             </div>
           )}
         </div>

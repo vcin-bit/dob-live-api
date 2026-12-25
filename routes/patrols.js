@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { siteStatus } = require('../services/patrolAlerts');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -81,6 +82,18 @@ router.delete('/routes/:id', authenticate, requireRole('SUPER_ADMIN','COMPANY','
   try {
     await supabase.from('named_patrol_routes').delete().eq('id', req.params.id).eq('company_id', req.user.company_id);
     res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// GET /api/patrols/due?site_id= — when the next patrol is due, for the officer app's banner
+router.get('/due', authenticate, async (req, res, next) => {
+  try {
+    const { data: playbook, error } = await supabase.from('site_playbooks')
+      .select('site_id, company_id, patrol_frequency_hours, patrol_min_minutes')
+      .eq('site_id', req.query.site_id).eq('company_id', req.user.company_id)
+      .eq('patrol_alerts_enabled', true).maybeSingle();
+    if (error) throw error;
+    res.json({ data: playbook ? (await siteStatus(playbook)).status : null });
   } catch (err) { next(err); }
 });
 
