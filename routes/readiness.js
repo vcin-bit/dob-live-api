@@ -28,6 +28,14 @@ async function detail(req) {
     .eq('user_id', userId).eq('company_id', companyId).order('created_at', { ascending: false }).limit(100);
   if (error) throw error;
   const { sia_licence_ref, ...row } = p.row || {};
+  const signers = [...new Set([row.signed_off_by, row.full_passed_by, row.extended_by].filter(Boolean))];
+  const names = {};
+  if (signers.length) {
+    const { data, error: e } = await supabase.from('users').select('id, first_name, last_name').in('id', signers);
+    if (e) throw e;
+    for (const u of data || []) names[u.id] = nameOf(u);
+  }
+  Object.assign(row, { signed_off_name: names[row.signed_off_by], full_passed_name: names[row.full_passed_by], extended_name: names[row.extended_by] });
   return {
     enabled: true, ...WORDING, name: nameOf(p.user), record: row, status: R.statusOf(p),
     licence_complete: R.licenceComplete(p.user),
@@ -68,13 +76,22 @@ function changeFor(body, p, me) {
         if (status.licence_expired) throw bad('This SIA licence has ended.');
       }
       const on = pastDate(body.checked_on, tick.label), by = words(body.checked_by, 'who checked it', 80);
-      return { updates: { [`${tick.key}_on`]: on, [`${tick.key}_by`]: by, ...(tick.key === 'sia_licence' ? { sia_licence_ref: R.licenceRef(p.user) } : {}) },
-        detail: `${tick.label}: ${on}, by ${by}` };
+      let ends = {}, endsText = '';
+      if (tick.key === 'right_to_work') {
+        // The date only: no reason and no visa type.
+        if (body.no_end_date !== true && !R.isDate(body.ends_on)) throw bad('Enter the date their right to work ends, or choose "No end date".');
+        const date = body.no_end_date === true ? null : body.ends_on;
+        if (date && date < today) throw bad('That right to work end date has passed.');
+        ends = { right_to_work_ends: date };
+        endsText = date ? `, ends ${date}` : ', no end date';
+      }
+      return { updates: { [`${tick.key}_on`]: on, [`${tick.key}_by`]: by, ...ends, ...(tick.key === 'sia_licence' ? { sia_licence_ref: R.licenceRef(p.user) } : {}) },
+        detail: `${tick.label}: ${on}, checked by ${by}${endsText}` };
     }
     case 'untick': {
       if (!tick) throw bad('Unknown check.');
       // The sign-off was given on the full set, so it goes too.
-      return { updates: { [`${tick.key}_on`]: null, [`${tick.key}_by`]: null, ...(tick.key === 'sia_licence' ? { sia_licence_ref: null } : {}), signed_off_on: null, signed_off_by: null },
+      return { updates: { [`${tick.key}_on`]: null, [`${tick.key}_by`]: null, ...(tick.key === 'right_to_work' ? { right_to_work_ends: null } : {}), ...(tick.key === 'sia_licence' ? { sia_licence_ref: null } : {}), signed_off_on: null, signed_off_by: null },
         detail: `${tick.label}: removed${row.signed_off_on ? ', and the sign-off with it' : ''}` };
     }
     case 'sign_off':
@@ -131,7 +148,11 @@ router.post('/:userId', authenticate, requireRole(...DIRECTOR_ROLES), async (req
       await supabase.from('officer_readiness_log').delete().eq('id', logged.id);
       throw bad('Someone else has just changed this. Please look again.', 409);
     }
-    res.json(await detail(req));
+    // The vetting status shown elsewhere follows this page, so the two can't disagree.
+    const after = await detail(req);
+    const { error: hrErr } = await supabase.from('officer_hr').update({ vetting_status: after.status.vetting_status }).eq('user_id', userId).eq('company_id', companyId);
+    if (hrErr) console.error('[ready-to-work] vetting status not updated:', hrErr.message);
+    res.json(after);
   } catch (err) { if (err.plain) return res.status(err.status).json({ error: err.message }); next(err); }
 });
 

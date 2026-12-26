@@ -32,3 +32,13 @@ test('full screening is due 84 days after the first shift, plus the extension', 
   assert.equal(st({ first_shift_on: '2026-10-17', full_passed_on: today }).overdue, false);
   assert.equal(st(null, { firstShift: null }).full_due_on, null);
 });
+test('right to work stops counting after its end date', () => {
+  const row = { ...all, signed_off_on: today, right_to_work_ends: '2027-02-01' };
+  assert.equal(st(row, { on: '2027-02-01' }).ready, true);
+  assert.match(R.bookingAnswer(st(row, { on: '2027-02-02' }), 'Sam').block, /right to work will have ended/);
+});
+test('the vetting status shown elsewhere follows the checks', () => {
+  assert.equal(st(null).vetting_status, 'NOT_STARTED');
+  assert.equal(st({ identity_on: today }).vetting_status, 'IN_PROGRESS');
+  assert.equal(st({ ...all, full_passed_on: today }).vetting_status, 'COMPLETE');
+});

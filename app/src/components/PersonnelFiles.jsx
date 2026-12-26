@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import { ReadyToWork, ReadyBadge, useReadiness } from './ReadyToWork';
 
-const VETTING_STATUSES = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETE', 'EXPIRED'];
 const STATUS_COLORS = { NOT_STARTED: '#9ca3af', IN_PROGRESS: '#f59e0b', COMPLETE: '#16a34a', EXPIRED: '#dc2626' };
 
 export function PersonnelFilesScreen({ user }) {
@@ -175,11 +174,6 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
     load();
   }
 
-  async function updateVettingStatus(status) {
-    await api.personnel.updateVettingStatus(userId, status);
-    load();
-  }
-
   // Gap detection for employment
   function getEmploymentGaps() {
     if (employment_history.length === 0) return [];
@@ -213,10 +207,6 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <span style={{ fontSize: '0.75rem', color: STATUS_COLORS[vettingStatus], fontWeight: 700 }}>{vettingStatus.replace(/_/g, ' ')}</span>
-          {currentUser?.role === 'FD' && currentUser?.id !== userId && <select value={vettingStatus} onChange={e => updateVettingStatus(e.target.value)}
-            style={{ padding: '0.25rem 0.5rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--text)' }}>
-            {VETTING_STATUSES.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-          </select>}
         </div>
       </div>
 
@@ -279,7 +269,7 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
           </>
         )}
 
-        {tab === 'ready' && <ReadyToWork userId={userId} />}
+        {tab === 'ready' && <ReadyToWork userId={userId} onChanged={load} />}
 
         {/* ── DETAILS (EDITABLE) ──────────────────────────────── */}
         {tab === 'details' && (

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.officer_readiness (
   company_id          uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
   already_working     boolean NOT NULL DEFAULT false,
   first_shift_on      date,
-  right_to_work_on    date, right_to_work_by    text,
+  right_to_work_on    date, right_to_work_by    text, right_to_work_ends date,
   sia_licence_on      date, sia_licence_by      text, sia_licence_ref text,
   identity_on         date, identity_by         text,
   sanctions_credit_on date, sanctions_credit_by text,
@@ -72,6 +72,16 @@ BEGIN
   HAVING min((s.checked_in_at AT TIME ZONE 'Europe/London')::date) <= DATE '2026-12-26'
   ON CONFLICT (user_id) DO NOTHING;
   GET DIAGNOSTICS n = ROW_COUNT;
+  -- The old vetting status now follows this page. Any old value other than "not started" is
+  -- written to the log first, so nothing is lost.
+  INSERT INTO officer_readiness_log (company_id, user_id, action, detail)
+  SELECT p_company, h.user_id, 'old_vetting_status', 'Vetting status before Ready to work: ' || lower(replace(h.vetting_status, '_', ' '))
+  FROM officer_hr h WHERE h.company_id = p_company AND coalesce(h.vetting_status, 'NOT_STARTED') <> 'NOT_STARTED'
+    AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.id = p_company AND c.ready_to_work_enabled)
+    AND NOT EXISTS (SELECT 1 FROM officer_readiness_log l WHERE l.user_id = h.user_id);
+  UPDATE officer_hr h SET vetting_status = 'NOT_STARTED'
+  WHERE h.company_id = p_company AND coalesce(h.vetting_status, 'NOT_STARTED') <> 'NOT_STARTED'
+    AND NOT EXISTS (SELECT 1 FROM officer_readiness_log l WHERE l.user_id = h.user_id AND l.action <> 'old_vetting_status');
   UPDATE companies SET ready_to_work_enabled = true WHERE id = p_company;
   RETURN n;
 END $$;

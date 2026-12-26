@@ -127,23 +127,6 @@ router.put('/:userId/hr', authenticate, requireRole(...HR_ROLES), async (req, re
   } catch (err) { next(err); }
 });
 
-// ── Vetting Status Update ────────────────────────────────────────────────────
-// Directors only, never on their own file, and always logged.
-router.patch('/:userId/vetting-status', authenticate, requireRole('FD'), async (req, res, next) => {
-  try {
-    const { vetting_status } = req.body;
-    if (!['NOT_STARTED', 'IN_PROGRESS', 'COMPLETE', 'EXPIRED'].includes(vetting_status)) return res.status(400).json({ error: 'Unknown vetting status' });
-    if (req.params.userId === req.user.id) return res.status(403).json({ error: 'You can\'t change your own vetting status. Another director must do it.' });
-    const { data: officer } = await supabase.from('users').select('id').eq('id', req.params.userId).eq('company_id', req.user.company_id).maybeSingle();
-    if (!officer) return res.status(404).json({ error: 'User not found' });
-    const { error: logErr } = await supabase.from('officer_readiness_log')
-      .insert({ user_id: req.params.userId, company_id: req.user.company_id, actor_id: req.user.id, action: 'vetting_status', detail: `Vetting status: ${vetting_status.replace('_', ' ').toLowerCase()}` });
-    if (logErr) throw logErr;
-    const { data, error } = await supabase.from('officer_hr')
-      .update({ vetting_status }).eq('user_id', req.params.userId).eq('company_id', req.user.company_id).select().single();
-    if (error) throw error;
-    res.json({ data });
-  } catch (err) { next(err); }
-});
+// Vetting status is filled in from Ready to work (routes/readiness.js), not set here.
 
 module.exports = router;

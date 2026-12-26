@@ -3,7 +3,7 @@
 // companies.ready_to_work_enabled is true.
 const supabase = require('../lib/supabase');
 const { sendEmail } = require('./notifications');
-const { statusOf, bookingAnswer, londonDate, addDays, day, LICENCE_WARN_DAYS } = require('../lib/readiness');
+const { statusOf, bookingAnswer, londonDate, addDays, day, END_WARN_DAYS } = require('../lib/readiness');
 
 const DIRECTOR_ROLES = ['FD'];
 const TICK_MS = 30 * 60 * 1000;
@@ -77,20 +77,25 @@ function warningsDue(person, today = londonDate()) {
     if (kind) out.push({ kind, ref_date: s.full_due_on, subject: `Full screening due by ${nice(s.full_due_on)}: ${name}`,
       text: `Full screening for ${name} must be finished by ${nice(s.full_due_on)}. When it is, record "Full screening passed" in Personnel Files, under Ready to work.` });
   }
-  if (s.licence_ends_on && s.licence_ends_on >= today && today >= addDays(s.licence_ends_on, -LICENCE_WARN_DAYS)) {
+  if (s.licence_ends_on && s.licence_ends_on >= today && today >= addDays(s.licence_ends_on, -END_WARN_DAYS)) {
     out.push({ kind: 'licence_8_weeks', ref_date: s.licence_ends_on, subject: `SIA licence ends ${nice(s.licence_ends_on)}: ${name}`,
       text: `The SIA licence for ${name} ends on ${nice(s.licence_ends_on)}. The licence check in Ready to work stops counting after that day.` });
+  }
+  if (s.right_to_work_ends_on && s.right_to_work_ends_on >= today && today >= addDays(s.right_to_work_ends_on, -END_WARN_DAYS)) {
+    out.push({ kind: 'right_to_work_8_weeks', ref_date: s.right_to_work_ends_on, subject: `Right to work check needed by ${nice(s.right_to_work_ends_on)}: ${name}`,
+      text: `The right to work check for ${name} runs out on ${nice(s.right_to_work_ends_on)}. Please check it again before then and update Ready to work in Personnel Files.` });
   }
   return out;
 }
 
-// Mondays: everyone past their 12 week date or with an ended licence, in one email.
+// Mondays: everyone past their 12 week date, or with an ended licence or right to work, in one email.
 function weeklySummary(people, today = londonDate()) {
   const lines = [];
   for (const p of people) {
     const s = statusOf({ ...p, today });
     const why = [];
     if (s.overdue) why.push(`full screening was due by ${nice(s.full_due_on)}`);
+    if (s.right_to_work_ended) why.push(`right to work check ran out ${nice(s.right_to_work_ends_on)}`);
     if (s.licence_expired) why.push(`SIA licence ended ${nice(s.licence_ends_on)}`);
     if (why.length) lines.push(`${nameOf(p.user)}: ${why.join(', and ')}`);
   }

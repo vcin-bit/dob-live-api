@@ -25,6 +25,7 @@ function summary(s) {
   if (!s) return null;
   if (!s.already_working && !s.ready) return { text: 'Not ready to work', colour: RED };
   if (s.overdue) return { text: 'Full screening overdue', colour: RED };
+  if (s.right_to_work_ended) return { text: 'Right to work ended', colour: RED };
   if (s.licence_expired) return { text: 'SIA licence ended', colour: RED };
   if (!s.ready) return { text: 'Checks to finish', colour: AMBER };
   return { text: 'Ready to work', colour: GREEN };
@@ -57,6 +58,9 @@ function TickRow({ tick, record, missing, canEdit, blocked, onAct, busy }) {
   const [open, setOpen] = useState(false);
   const [on, setOn] = useState(today());
   const [by, setBy] = useState('');
+  const [ends, setEnds] = useState('');
+  const [noEnd, setNoEnd] = useState(false);
+  const rtw = tick.key === 'right_to_work';
   const date = record[`${tick.key}_on`];
   const done = !missing;
   return (
@@ -66,8 +70,9 @@ function TickRow({ tick, record, missing, canEdit, blocked, onAct, busy }) {
           <div style={{ fontWeight: 700 }}>{tick.label}</div>
           <div style={small}>{tick.proof}</div>
           <div style={{ fontSize: '0.8125rem', fontWeight: 700, marginTop: '0.375rem', color: done ? GREEN : AMBER }}>
-            {done ? `Done ${nice(date)}, by ${record[`${tick.key}_by`]}`
-              : date ? `Checked ${nice(date)}, but the licence has changed or ended since. Check it again.` : 'Not done'}
+            {done ? `Done. Checked ${nice(date)}. Checked by ${record[`${tick.key}_by`]}.`
+              : date ? `Checked ${nice(date)}, but ${rtw ? `it ended ${nice(record.right_to_work_ends)}` : 'the licence has changed or ended since'}. Check it again.` : 'Not done'}
+            {done && rtw && <div>{record.right_to_work_ends ? `Ends ${nice(record.right_to_work_ends)}` : 'No end date'}</div>}
           </div>
         </div>
         {canEdit && (
@@ -83,10 +88,13 @@ function TickRow({ tick, record, missing, canEdit, blocked, onAct, busy }) {
           <div className="field"><label className="label" htmlFor={`on-${tick.key}`}>Date checked</label>
             <input id={`on-${tick.key}`} type="date" className="input" max={today()} value={on} onChange={e => setOn(e.target.value)} /></div>
           <div className="field"><label className="label" htmlFor={`by-${tick.key}`}>Checked by</label>
-            <input id={`by-${tick.key}`} className="input" maxLength={80} value={by} onChange={e => setBy(e.target.value)} placeholder="Name or firm" />{privacy}</div>
+            <input id={`by-${tick.key}`} className="input" maxLength={80} value={by} onChange={e => setBy(e.target.value)} placeholder="Name of the person or firm" />{privacy}</div>
+          {rtw && <div className="field"><label className="label" htmlFor="rtw-ends">Right to work ends</label>
+            <input id="rtw-ends" type="date" className="input" min={today()} disabled={noEnd} value={noEnd ? '' : ends} onChange={e => setEnds(e.target.value)} />
+            <Confirm text="No end date" checked={noEnd} onChange={setNoEnd} /></div>}
           <div style={{ display: 'flex', gap: '0.5rem', gridColumn: '1/-1' }}>
             <button className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>Cancel</button>
-            <button className="btn btn-primary btn-sm" disabled={busy || !by.trim() || !on} onClick={async () => { if (await onAct({ action: 'tick', key: tick.key, checked_on: on, checked_by: by })) setOpen(false); }}>Save</button>
+            <button className="btn btn-primary btn-sm" disabled={busy || !by.trim() || !on || (rtw && !noEnd && !ends)} onClick={async () => { if (await onAct({ action: 'tick', key: tick.key, checked_on: on, checked_by: by, ...(rtw ? { ends_on: noEnd ? null : ends, no_end_date: noEnd } : {}) })) setOpen(false); }}>Save</button>
           </div>
         </div>
       )}
@@ -102,7 +110,7 @@ function Confirm({ text, checked, onChange }) {
   );
 }
 
-export function ReadyToWork({ userId }) {
+export function ReadyToWork({ userId, onChanged }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -114,7 +122,7 @@ export function ReadyToWork({ userId }) {
 
   async function act(data) {
     setBusy(true); setError('');
-    try { setD(await api.readiness.act(userId, data)); setAgree(false); return true; }
+    try { setD(await api.readiness.act(userId, data)); setAgree(false); onChanged?.(); return true; }
     catch (e) { setError(e.message); return false; }
     finally { setBusy(false); }
   }
@@ -145,7 +153,7 @@ export function ReadyToWork({ userId }) {
         {s.signed_off ? (
           <>
             <div style={small}>{d.sign_off}</div>
-            <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: GREEN, marginTop: '0.375rem' }}>Signed off {nice(r.signed_off_on)}</div>
+            <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: GREEN, marginTop: '0.375rem' }}>Signed off {nice(r.signed_off_on)}{r.signed_off_name ? ` by ${r.signed_off_name}` : ''}</div>
             {d.can_edit && <button className="btn btn-ghost btn-sm" disabled={busy} style={{ marginTop: '0.5rem' }} onClick={() => { if (window.confirm('Remove the sign-off?')) act({ action: 'undo_sign_off' }); }}>Remove sign-off</button>}
           </>
         ) : s.missing.length ? <div style={small}>Finish the {s.missing.length === 1 ? 'check' : `${s.missing.length} checks`} above first.</div>
@@ -162,10 +170,10 @@ export function ReadyToWork({ userId }) {
         <div style={small}>
           {s.first_shift_on ? `First shift ${nice(s.first_shift_on)}. Full screening ${s.full_passed_on ? 'was due' : 'is due'} by ${nice(s.full_due_on)}, which is 12 weeks${r.extension_weeks ? ` plus ${r.extension_weeks} more` : ''}.` : 'The 12 weeks start with their first shift.'}
         </div>
-        {r.extension_weeks && <div style={small}>Extended {nice(r.extended_on)}: {r.extension_reason}</div>}
+        {r.extension_weeks && <div style={small}>Extended {nice(r.extended_on)}{r.extended_name ? ` by ${r.extended_name}` : ''}: {r.extension_reason}</div>}
         {s.full_passed_on ? (
           <>
-            <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: GREEN, marginTop: '0.375rem' }}>{d.full_pass} {nice(s.full_passed_on)}</div>
+            <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: GREEN, marginTop: '0.375rem' }}>{d.full_pass} {nice(s.full_passed_on)}{r.full_passed_name ? `, recorded by ${r.full_passed_name}` : ''}</div>
             {d.can_edit && <button className="btn btn-ghost btn-sm" disabled={busy} style={{ marginTop: '0.5rem' }} onClick={() => { if (window.confirm('Remove the full screening pass?')) act({ action: 'undo_full_pass' }); }}>Remove</button>}
           </>
         ) : (
