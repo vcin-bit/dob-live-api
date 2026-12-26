@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { checkBooking } = require('../services/readyToWork');
+const { checkBooking, tellIfEnded } = require('../services/readyToWork');
 const { londonDate } = require('../lib/readiness');
 const { stripFinancialFields, canWriteFinancialFields, dropFinancialWrites } = require('../lib/redact');
 const { resolvePayRate } = require('../lib/resolvePayRate');
@@ -203,8 +203,10 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
     // another shift of theirs. Only checked when the officer or times actually change, so other
     // edits to a shift (including one that already overlaps) still save.
     if ('officer_id' in updates || 'start_time' in updates || 'end_time' in updates) {
-      const { data: current } = await supabase.from('shifts').select('officer_id, site_id, start_time, end_time, status')
+      const { data: current, error: currentErr } = await supabase.from('shifts').select('officer_id, site_id, start_time, end_time, status')
         .eq('id', req.params.id).eq('company_id', req.user.company_id).single();
+      // Without this read none of the checks below can run, so nothing is saved.
+      if (currentErr) { if (currentErr.code === 'PGRST116') return res.status(404).json({ error: 'Shift not found' }); throw currentErr; }
       if (current) {
         const officerId = 'officer_id' in updates ? updates.officer_id : current.officer_id;
         const startTime = updates.start_time || current.start_time;
@@ -360,7 +362,8 @@ router.post('/start', authenticate, async (req, res, next) => {
     // If the check itself fails, the officer is let through: nobody is stopped by a fault.
     const readiness = await checkBooking(req.user.company_id, req.user.id, null)
       .catch(e => { console.error('[ready-to-work] check failed at sign-on:', e.message); return { block: null }; });
-    if (readiness.block) return res.status(403).json({ error: 'You can\'t start a shift yet. Your checks are not finished. Please speak to your manager.' });
+    // Someone already working for us is never stopped from signing on.
+    if (readiness.block && !readiness.onlyEnded) return res.status(403).json({ error: 'You can\'t start a shift yet. Your checks are not finished. Please speak to your manager.' });
 
     const startTime = new Date().toISOString();
     const { rate: resolvedPayRate } = await resolvePayRate({
@@ -398,6 +401,8 @@ router.post('/start', authenticate, async (req, res, next) => {
         type_data: { shift_event: 'ON_DUTY' },
       });
     } catch {}
+    // Not waited for: signing on never depends on it.
+    tellIfEnded(req.user.company_id, req.user.id).catch(e => console.error('[ready-to-work] directors not told:', e.message));
     res.status(201).json({ data: stripFinancialFields(data, req.user) });
   } catch (err) { next(err); }
 });
@@ -464,6 +469,8 @@ router.post('/:id/checkin', authenticate, async (req, res, next) => {
         type_data: resuming ? { shift_event: 'ON_DUTY', resumed: true } : { shift_event: 'ON_DUTY' },
       });
     } catch {}
+    // Not waited for: signing on never depends on it.
+    tellIfEnded(req.user.company_id, req.user.id).catch(e => console.error('[ready-to-work] directors not told:', e.message));
     res.json({ data: stripFinancialFields(data, req.user) });
   } catch (err) { next(err); }
 });

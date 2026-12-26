@@ -63,6 +63,14 @@ async function checkBooking(companyId, officerId, startTime) {
   return bookingAnswer(statusOf({ ...p, today, on: start > today ? start : today }), nameOf(p.user) || 'This officer');
 }
 
+// Shifts already booked after someone's licence or right to work ends.
+async function bookedAfter(companyId, userId, lastDay) {
+  if (!lastDay) return [];
+  const rows = must(await supabase.from('shifts').select('id, start_time, site:sites(name)').eq('company_id', companyId).eq('officer_id', userId)
+    .eq('status', 'SCHEDULED').gte('start_time', new Date().toISOString()).gte('start_time', `${lastDay}T12:00:00Z`).order('start_time', { ascending: true }).limit(200));
+  return (rows || []).filter(s => londonDate(s.start_time) > lastDay);
+}
+
 // ── Emails to the directors ─────────────────────────────────────────────────
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -83,9 +91,9 @@ function warningsDue(person, today = londonDate()) {
   if (ending(s.right_to_work_ends_on)) out.push({ kind: 'right_to_work_8_weeks', ref_date: s.right_to_work_ends_on, within: '8 weeks' });
   return out;
 }
-const warningEmail = (name, within) => ({
+const warningEmail = (name, within, booked) => ({
   subject: `Ready to work: ${name}, ${within}`,
-  html: `<p>${esc(name)} has a check that needs finishing within ${within}.</p>${openLine}`,
+  html: `<p>${esc(name)} has a check that needs finishing within ${within}.</p>${booked ? `<p>They have ${booked} shift${booked > 1 ? 's' : ''} booked after that. Finish the check in time, or give the shift${booked > 1 ? 's' : ''} to someone else.</p>` : ''}${openLine}`,
 });
 
 // Mondays: everyone past their 12 week date, or with an ended licence or right to work, in one email.
@@ -101,6 +109,26 @@ async function sendOnce({ companyId, userId, kind, ref_date, to, subject, html }
   if (await sendEmail({ to, subject, html })) return true;
   await supabase.from('officer_readiness_alerts').delete().eq('id', data.id);
   return false;
+}
+
+async function directorEmails(companyId) {
+  const rows = must(await supabase.from('users').select('email').eq('company_id', companyId).eq('active', true).in('role', DIRECTOR_ROLES));
+  return (rows || []).map(d => d.email).filter(Boolean);
+}
+
+// Someone signed on after their licence or right to work ended. They are never stopped, but
+// both directors are told at once, one time a day for each person.
+async function tellIfEnded(companyId, userId) {
+  if (!(await isOn(companyId))) return false;
+  const p = await loadOne(companyId, userId);
+  if (!p) return false;
+  const s = statusOf(p);
+  if (!s.right_to_work_ended && !s.licence_expired) return false;
+  const to = await directorEmails(companyId), name = nameOf(p.user);
+  if (!to.length) return false;
+  return sendOnce({ companyId, userId, kind: 'signed_on_ended', ref_date: londonDate(), to,
+    subject: `Look at this now: ${name} has signed on`,
+    html: `<p>${esc(name)} has signed on to a shift, and one of their checks has run out. DOB Live has not stopped them. Please decide now if they should carry on.</p>${openLine}` });
 }
 
 async function runReadyToWork(now = new Date()) {
@@ -119,16 +147,23 @@ async function runReadyToWork(now = new Date()) {
         : await supabase.from('officer_readiness').insert({ user_id: p.user.id, company_id: c.id, first_shift_on: p.firstShift });
       if (e && e.code !== '23505') throw e;
     }
+    // Keep the vetting status shown elsewhere in step when a licence or right to work ends.
+    const hr = must(await supabase.from('officer_hr').select('user_id, vetting_status').eq('company_id', c.id)) || [];
+    const shown = Object.fromEntries(hr.map(h => [h.user_id, h.vetting_status]));
+    for (const p of people) {
+      const now = statusOf({ ...p, today }).vetting_status;
+      if (p.user.id in shown && shown[p.user.id] !== now) must(await supabase.from('officer_hr').update({ vetting_status: now }).eq('user_id', p.user.id));
+    }
     if (hour < SEND_FROM_HOUR || hour >= SEND_TO_HOUR) continue;
-    const directors = must(await supabase.from('users').select('email').eq('company_id', c.id).eq('active', true).in('role', DIRECTOR_ROLES));
-    const to = (directors || []).map(d => d.email).filter(Boolean);
+    const to = await directorEmails(c.id);
     if (!to.length) continue;
     const already = new Set((must(await supabase.from('officer_readiness_alerts').select('user_id, kind, ref_date').eq('company_id', c.id)
       .gte('created_at', `${addDays(today, -200)}T00:00:00Z`)) || []).map(a => `${a.user_id}|${a.kind}|${day(a.ref_date)}`));
     for (const p of people) {
       for (const w of warningsDue(p, today)) {
         if (already.has(`${p.user.id}|${w.kind}|${w.ref_date}`)) continue;
-        if (await sendOnce({ companyId: c.id, userId: p.user.id, kind: w.kind, ref_date: w.ref_date, to, ...warningEmail(nameOf(p.user), w.within) })) sent++;
+        const booked = w.within === '8 weeks' ? (await bookedAfter(c.id, p.user.id, w.ref_date)).length : 0;
+        if (await sendOnce({ companyId: c.id, userId: p.user.id, kind: w.kind, ref_date: w.ref_date, to, ...warningEmail(nameOf(p.user), w.within, booked) })) sent++;
       }
     }
     if (new Date(`${today}T12:00:00Z`).getUTCDay() === 1 && !already.has(`null|weekly|${today}`)) {
@@ -148,4 +183,4 @@ function start() {
   setInterval(tick, TICK_MS);
 }
 
-module.exports = { start, runReadyToWork, isOn, loadOne, loadAll, checkBooking, warningsDue, weeklySummary, DIRECTOR_ROLES, nameOf };
+module.exports = { start, runReadyToWork, isOn, loadOne, loadAll, checkBooking, tellIfEnded, bookedAfter, warningsDue, weeklySummary, DIRECTOR_ROLES, nameOf };

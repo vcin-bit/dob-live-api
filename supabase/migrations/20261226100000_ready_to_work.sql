@@ -27,11 +27,11 @@ CREATE TABLE IF NOT EXISTS public.officer_readiness (
 );
 CREATE INDEX IF NOT EXISTS officer_readiness_company ON public.officer_readiness (company_id);
 
--- Who changed what, and when.
+-- Who changed what, and when. A person with lines here can't be deleted, only made inactive.
 CREATE TABLE IF NOT EXISTS public.officer_readiness_log (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id  uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
-  user_id     uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES public.users(id),
   actor_id    uuid REFERENCES public.users(id),
   action      text NOT NULL,
   detail      text,

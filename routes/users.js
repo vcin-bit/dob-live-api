@@ -183,6 +183,8 @@ router.delete('/:id', authenticate, requireRole('SUPER_ADMIN','COMPANY','OPS_MAN
     const { error } = await supabase.from('users').delete()
       .eq('id', req.params.id)
       .eq('company_id', req.user.company_id);
+    // Someone with records that must be kept, such as a sign-off they gave, can't be deleted.
+    if (error?.code === '23503') return res.status(409).json({ error: 'This person has records that must be kept, so they can\'t be deleted. Make them inactive instead.' });
     if (error) throw error;
     res.json({ success: true });
   } catch (err) { next(err); }

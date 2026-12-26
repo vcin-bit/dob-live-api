@@ -3,7 +3,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { isOn, loadOne, loadAll, DIRECTOR_ROLES, nameOf } = require('../services/readyToWork');
+const { isOn, loadOne, loadAll, bookedAfter, DIRECTOR_ROLES, nameOf } = require('../services/readyToWork');
 const R = require('../lib/readiness');
 
 const VIEW_ROLES = ['SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'];
@@ -27,6 +27,7 @@ async function detail(req) {
     .select('id, action, detail, created_at, actor:users!officer_readiness_log_actor_id_fkey(first_name, last_name)')
     .eq('user_id', userId).eq('company_id', companyId).order('created_at', { ascending: false }).limit(100);
   if (error) throw error;
+  const status = R.statusOf(p), booked = await bookedAfter(companyId, userId, status.last_day);
   const { sia_licence_ref, ...row } = p.row || {};
   const signers = [...new Set([row.signed_off_by, row.full_passed_by, row.extended_by].filter(Boolean))];
   const names = {};
@@ -37,7 +38,8 @@ async function detail(req) {
   }
   Object.assign(row, { signed_off_name: names[row.signed_off_by], full_passed_name: names[row.full_passed_by], extended_name: names[row.extended_by] });
   return {
-    enabled: true, ...WORDING, name: nameOf(p.user), record: row, status: R.statusOf(p),
+    enabled: true, ...WORDING, name: nameOf(p.user), record: row, status,
+    booked_after: booked.map(s => ({ id: s.id, start_time: s.start_time, site: s.site?.name || null })),
     licence_complete: R.licenceComplete(p.user),
     can_edit: DIRECTOR_ROLES.includes(req.user.role) && req.user.id !== userId,
     log: log || [],
@@ -103,6 +105,7 @@ function changeFor(body, p, me) {
     case 'full_pass': {
       if (body.confirm !== true) throw bad('Please tick the box to confirm.');
       if (status.missing.length) throw bad(`Still to do: ${status.missing.map(R.label).join('; ')}.`);
+      if (!status.signed_off) throw bad('The director\'s sign-off comes first.');
       const on = pastDate(body.passed_on, R.FULL_PASS);
       return { updates: { full_passed_on: on, full_passed_by: me.id }, detail: `${R.FULL_PASS}: ${on}` };
     }

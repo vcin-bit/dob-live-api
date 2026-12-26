@@ -35,10 +35,24 @@ test('full screening is due 84 days after the first shift, plus the extension', 
 test('right to work stops counting after its end date', () => {
   const row = { ...all, signed_off_on: today, right_to_work_ends: '2027-02-01' };
   assert.equal(st(row, { on: '2027-02-01' }).ready, true);
-  assert.match(R.bookingAnswer(st(row, { on: '2027-02-02' }), 'Sam').block, /right to work will have ended/);
+  assert.match(R.bookingAnswer(st(row, { on: '2027-02-02' }), 'Sam').block, /Right to work needs checking again/);
 });
 test('the vetting status shown elsewhere follows the checks', () => {
   assert.equal(st(null).vetting_status, 'NOT_STARTED');
   assert.equal(st({ identity_on: today }).vetting_status, 'IN_PROGRESS');
-  assert.equal(st({ ...all, full_passed_on: today }).vetting_status, 'COMPLETE');
+  assert.equal(st({ ...all, signed_off_on: today, full_passed_on: today }).vetting_status, 'COMPLETE');
+});
+test('an ended licence or right to work stops a booking for someone already working too', () => {
+  const row = { already_working: true };
+  assert.equal(R.bookingAnswer(st(row), 'Sam').block, null);
+  for (const s of [st(row, { on: '2029-01-02' }), st({ ...row, right_to_work_on: today, right_to_work_ends: '2027-01-09' })]) {
+    const a = R.bookingAnswer(s, 'Sam'); assert.match(a.block, /ended by this shift|checking again before this shift/); assert.doesNotMatch(a.block, /Still to do/); assert.equal(a.onlyEnded, true);
+  }
+  assert.equal(R.bookingAnswer(st(row, { user: { sia_licence_number: null, sia_expiry_date: null } }), 'Sam').block, null);
+});
+test('complete is only shown while the checks and the sign-off stand', () => {
+  const row = { ...all, signed_off_on: today, full_passed_on: today };
+  assert.equal(st(row).vetting_status, 'COMPLETE');
+  assert.equal(st({ ...row, identity_on: null }).vetting_status, 'IN_PROGRESS');
+  assert.equal(st({ ...row, signed_off_on: null }).vetting_status, 'IN_PROGRESS');
 });

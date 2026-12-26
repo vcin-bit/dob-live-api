@@ -23,10 +23,10 @@ export function useReadiness(reloadKey) {
 
 function summary(s) {
   if (!s) return null;
+  if (s.right_to_work_ended) return { text: 'Right to work needs checking again', colour: RED };
+  if (s.licence_expired) return { text: 'SIA licence ended', colour: RED };
   if (!s.already_working && !s.ready) return { text: 'Not ready to work', colour: RED };
   if (s.overdue) return { text: 'Full screening overdue', colour: RED };
-  if (s.right_to_work_ended) return { text: 'Right to work ended', colour: RED };
-  if (s.licence_expired) return { text: 'SIA licence ended', colour: RED };
   if (!s.ready) return { text: 'Checks to finish', colour: AMBER };
   return { text: 'Ready to work', colour: GREEN };
 }
@@ -36,13 +36,14 @@ export function ReadyBadge({ status }) {
   return s ? <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: s.colour, whiteSpace: 'nowrap' }}>{s.text}</div> : null;
 }
 
-export const notReadyLabel = s => (s && !s.already_working && (!s.ready || s.overdue) ? ' (not ready to work)' : '');
+const isStopped = s => (s.already_working ? s.right_to_work_ended || s.licence_expired : !s.ready || s.overdue);
+export const notReadyLabel = s => (s && isStopped(s) ? ' (not ready to work)' : '');
 
 // Under the officer box when a shift is being given to someone
 export function ReadyNote({ status }) {
   const s = summary(status);
   if (!s || s.colour === GREEN) return null;
-  const stopped = !status.already_working;
+  const stopped = isStopped(status);
   return (
     <div role="status" style={{ marginTop: '0.375rem', fontSize: '0.8125rem', fontWeight: 600, color: stopped ? RED : AMBER }}>
       {s.text}. {stopped ? 'They can\'t be given a shift yet.' : 'You can still book them.'} See Ready to work in Personnel Files.
@@ -71,19 +72,20 @@ function TickRow({ tick, record, missing, canEdit, blocked, onAct, busy }) {
           <div style={small}>{tick.proof}</div>
           <div style={{ fontSize: '0.8125rem', fontWeight: 700, marginTop: '0.375rem', color: done ? GREEN : AMBER }}>
             {done ? `Done. Checked ${nice(date)}. Checked by ${record[`${tick.key}_by`]}.`
-              : date ? `Checked ${nice(date)}, but ${rtw ? `it ended ${nice(record.right_to_work_ends)}` : 'the licence has changed or ended since'}. Check it again.` : 'Not done'}
-            {done && rtw && <div>{record.right_to_work_ends ? `Ends ${nice(record.right_to_work_ends)}` : 'No end date'}</div>}
+              : date ? `Checked ${nice(date)}, but ${rtw ? `that ran to ${nice(record.right_to_work_ends)}` : 'the licence has changed or ended since'}. It needs checking again.` : 'Not done'}
+            {done && rtw && <div>{record.right_to_work_ends ? `Runs to ${nice(record.right_to_work_ends)}` : 'No end date'}</div>}
           </div>
         </div>
         {canEdit && (
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
             {!done && !open && !blocked && <button className="btn btn-primary btn-sm" onClick={() => setOpen(true)}>Mark as done</button>}
             {!done && blocked && <span style={small}>{blocked}</span>}
+            {done && !open && !blocked && <button className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>Checked again</button>}
             {done && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Remove "${tick.label}"? The sign-off goes too.`)) onAct({ action: 'untick', key: tick.key }); }}>Remove</button>}
           </div>
         )}
       </div>
-      {open && !done && (
+      {open && (
         <div style={{ marginTop: '0.75rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))', gap: '0.75rem', alignItems: 'start' }}>
           <div className="field"><label className="label" htmlFor={`on-${tick.key}`}>Date checked</label>
             <input id={`on-${tick.key}`} type="date" className="input" max={today()} value={on} onChange={e => setOn(e.target.value)} /></div>
@@ -138,13 +140,25 @@ export function ReadyToWork({ userId, onChanged }) {
       <div className="card" style={{ ...card, borderLeft: `3px solid ${top.colour}` }}>
         <div style={{ fontSize: '1.125rem', fontWeight: 700, color: top.colour }}>{top.text}</div>
         <div style={{ ...small, marginTop: '0.25rem' }}>
-          {s.already_working ? 'They already worked for us when this began, so they are not stopped from working. Please finish anything missing.'
+          {s.already_working && isStopped(s) ? 'They can\'t be given new shifts until this is checked again.'
+            : s.already_working ? 'They already worked for us when this began, so they are not stopped from working. Please finish anything missing.'
             : s.ready && !s.overdue ? 'They can be given shifts.' : 'They can\'t be given a shift until this is done.'}
         </div>
         <div style={{ ...small, marginTop: '0.25rem' }}>Dates and names only. Keep the papers in their Dropbox folder, not here.</div>
         {!d.can_edit && <div style={{ ...small, marginTop: '0.25rem', fontWeight: 600 }}>Only a director can change this, and not on their own file.</div>}
       </div>
       {error && <div className="alert alert-danger" role="alert" style={{ marginBottom: '0.75rem' }}>{error}</div>}
+
+      {d.booked_after?.length > 0 && (
+        <div className="card" style={{ ...card, borderLeft: `3px solid ${RED}` }}>
+          <div style={{ fontWeight: 700 }}>Shifts booked after {nice(s.last_day)}</div>
+          <div style={small}>Their {s.last_day === s.right_to_work_ends_on ? 'right to work needs checking again' : 'SIA licence ends'} by then. Finish the check in time, or give these to someone else.</div>
+          <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem', fontSize: '0.875rem' }}>
+            {d.booked_after.slice(0, 20).map(b => <li key={b.id}>{stamp(b.start_time)}{b.site ? `, ${b.site}` : ''}</li>)}
+          </ul>
+          {d.booked_after.length > 20 && <div style={small}>And {d.booked_after.length - 20} more.</div>}
+        </div>
+      )}
 
       {d.ticks.map(t => <TickRow key={t.key} tick={t} record={r} missing={s.missing.includes(t.key)} canEdit={d.can_edit} busy={busy} onAct={act} blocked={t.key === 'sia_licence' ? noLicence : ''} />)}
 
@@ -160,6 +174,7 @@ export function ReadyToWork({ userId, onChanged }) {
         : d.can_edit ? (
           <>
             <Confirm text={d.sign_off} checked={agree} onChange={setAgree} />
+            <div style={{ ...small, marginBottom: '0.5rem' }}>Your name stays on this record, so your login can be made inactive later but not deleted.</div>
             <button className="btn btn-primary btn-sm" disabled={!agree || busy} onClick={() => act({ action: 'sign_off', confirm: true })}>Sign off</button>
           </>
         ) : <div style={small}>Waiting for a director.</div>}
@@ -179,7 +194,7 @@ export function ReadyToWork({ userId, onChanged }) {
         ) : (
           <>
             {s.overdue && <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: RED, marginTop: '0.375rem' }}>Overdue</div>}
-            {d.can_edit && s.missing.length === 0 && (
+            {d.can_edit && s.missing.length === 0 && s.signed_off && (
               <div style={{ marginTop: '0.5rem' }}>
                 <div className="field" style={{ maxWidth: '14rem' }}><label className="label" htmlFor="pass-on">Date passed</label>
                   <input id="pass-on" type="date" className="input" max={today()} value={pass.on} onChange={e => setPass({ ...pass, on: e.target.value })} /></div>
