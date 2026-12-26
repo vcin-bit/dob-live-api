@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { roleProblem } = require('../lib/roles');
 const { ownLicence } = require('../lib/ownLicence');
 const { sendEmail } = require('../services/notifications');
 
@@ -90,13 +91,16 @@ router.get('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANA
 // POST /api/users — create officer/manager (company admin only)
 router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'FD'), async (req, res, next) => {
   try {
-    const { clerk_id, role, first_name, last_name, email, phone, sia_licence_number, sia_expiry_date, employee_number } = req.body;
+    const { clerk_id, first_name, last_name, email, phone, sia_licence_number, sia_expiry_date, employee_number } = req.body;
+    const role = req.body.role || 'OFFICER';
+    const problem = roleProblem(req.user.role, role);
+    if (problem) return res.status(403).json({ error: problem });
     const { data, error } = await supabase
       .from('users')
       .insert({
         clerk_id,
         company_id: req.user.company_id,
-        role: role || 'OFFICER',
+        role,
         first_name,
         last_name,
         email,
@@ -122,6 +126,13 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
     if (!['SUPER_ADMIN', 'COMPANY', 'FD'].includes(req.user.role)) {
       delete updates.role;
       delete updates.permissions;
+    }
+    // The form always sends the role back, so only a real change is checked.
+    if ('role' in updates) {
+      const { data: current } = await supabase.from('users').select('role').eq('id', req.params.id).eq('company_id', req.user.company_id).maybeSingle();
+      if (!current) return res.status(404).json({ error: 'User not found' });
+      const problem = current.role === updates.role ? null : roleProblem(req.user.role, updates.role) || roleProblem(req.user.role, current.role);
+      if (problem) return res.status(403).json({ error: problem });
     }
     const { data, error } = await supabase
       .from('users')

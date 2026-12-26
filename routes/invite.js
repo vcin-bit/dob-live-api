@@ -2,13 +2,17 @@ const router   = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { sendEmail } = require('../services/notifications');
+const { roleProblem } = require('../lib/roles');
 
 const APP_URL = process.env.APP_URL || 'https://app.doblive.co.uk';
 
 // POST /api/invite
 router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGER', 'FD'), async (req, res, next) => {
   try {
-    const { email, first_name, last_name, role, sia_licence_number, sia_licence_type, sia_expiry_date, phone, employee_number } = req.body;
+    const { email, first_name, last_name, sia_licence_number, sia_licence_type, sia_expiry_date, phone, employee_number } = req.body;
+    const role = req.body.role || 'OFFICER';
+    const problem = roleProblem(req.user.role, role);
+    if (problem) return res.status(403).json({ error: problem });
 
     if (!email || !first_name) {
       return res.status(400).json({ error: 'Email and first name are required' });
@@ -33,7 +37,7 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
       .insert({
         company_id: req.user.company_id,
         clerk_id: null,
-        role: role || 'OFFICER',
+        role,
         first_name: first_name.trim(),
         last_name: (last_name || '').trim(),
         email: normalised,
