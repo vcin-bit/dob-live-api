@@ -64,3 +64,9 @@ test('licence qualifications: a gap never reads as missing, and each licence is 
   assert.equal(T.licenceStanding([], { sia_licence_type: 'CCTV Operator' })[0].refresher, undefined);
   assert.deepEqual(T.licenceStanding([], { sia_licence_type: '' }), []);
 });
+test('a refresher counts for one renewal only', () => {
+  const user = { sia_licence_type: 'Door Supervisor', sia_expiry_date: '2029-05-10' };
+  const state = on => T.licenceStanding([{ course: 'refresher_door', completed_on: on }], user, '2026-12-26')[0].refresher.state;
+  assert.equal(state('2026-05-10'), 'before');
+  assert.equal(state('2026-05-11'), 'ok');
+});

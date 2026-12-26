@@ -35,6 +35,7 @@ const Licence = ({ x, ends }) => x
   ? <span style={{ display: 'inline-block', padding: '0.125rem 0.5rem', borderRadius: '4px', fontWeight: 600, fontSize: '0.8125rem', color: LICENCE_LOOK[x.state][0], background: LICENCE_LOOK[x.state][1] }}>{licenceText(x, ends)}</span>
   : <span style={{ color: GREY, fontSize: '0.8125rem' }}>Not needed</span>;
 const LICENCE_NOTE = 'Needed for the SIA licence. "Not on file" means we don\'t hold a copy, not that they can\'t work. First aid must have 12 months left when a licence or refresher course starts.';
+const LicenceNote = () => <>{LICENCE_NOTE} A refresher counts for one renewal: that is our reading, so check with <a href="https://www.gov.uk/guidance/renew-your-sia-licence" target="_blank" rel="noreferrer" style={{ color: 'var(--blue)' }}>the SIA page</a> before booking a course.</>;
 
 const small = { fontSize: '0.8125rem', color: 'var(--text-2)' };
 const Tag = ({ state, text }) => <span style={{ fontSize: '0.75rem', fontWeight: 700, padding: '0.125rem 0.5rem', borderRadius: '4px', whiteSpace: 'nowrap', color: LOOK[state].colour, background: LOOK[state].back }}>{text || LOOK[state].text}</span>;
@@ -109,7 +110,7 @@ export function TrainingScreen() {
               Press a name to open their record.{' '}
               {view === 'training' && 'A tick means a manager has checked they can do it.'}
               {view === 'sites' && `Shows the sites each person works at. Our own rule: do it again after ${grid.away_months} months away, or when a manager says so.`}
-              {view === 'licence' && LICENCE_NOTE}
+              {view === 'licence' && <LicenceNote />}
             </div>
 
             {view === 'training' && (
@@ -118,7 +119,7 @@ export function TrainingScreen() {
                   <td key={c.course} style={{ ...cell, background: LOOK[c.state].back, color: LOOK[c.state].colour, fontWeight: 600 }}>
                     {c.state !== 'none' && <>
                       {LOOK[c.state].text}{c.can_do && <span title="Checked they can do it" aria-label="Checked they can do it"> ✓</span>}
-                      {c.completed_on && c.state !== 'unsigned' && <Under>{c.ends_on ? (c.state === 'ended' ? '' : 'Ends ') + nice(c.ends_on) : `Passed ${nice(c.completed_on)}`}</Under>}
+                      {c.completed_on && c.state !== 'unsigned' && <Under>{c.ends_on ? (c.state === 'ended' ? '' : 'Ends ') + nice(c.ends_on) : `${grid.courses.find(x => x.key === c.course)?.both ? 'Done' : 'Passed'} ${nice(c.completed_on)}`}</Under>}
                     </>}
                   </td>
                 ))}</tr>)}
@@ -231,7 +232,7 @@ export function TrainingRecord({ userId, showName }) {
       {list('site', r => newestState(d.site_standing, r))}
 
       {heading('SIA licence qualifications', 'licence', 'Add a qualification')}
-      <div style={{ ...small, marginBottom: '0.75rem' }}>{LICENCE_NOTE}</div>
+      <div style={{ ...small, marginBottom: '0.75rem' }}><LicenceNote /></div>
       {form('licence')}
       {d.licences.map(l => (
         <div key={l.type} className="card" style={{ padding: '1rem', marginBottom: '0.75rem' }}>
