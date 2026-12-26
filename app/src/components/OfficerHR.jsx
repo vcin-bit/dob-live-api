@@ -103,7 +103,7 @@ function UnlockedHR({ user, onLock }) {
     company_name:'', company_address:'', company_vat_number:'', company_reg_number:'',
     self_employment_declaration: false, terms_accepted: false,
   });
-  const [docs, setDocs] = useState({ sia_front:null, sia_back:null, dbs_certificate:null });
+  const [docs, setDocs] = useState({ sia_front:null, sia_back:null });
   const [docUrls, setDocUrls] = useState({});
   const [uploading, setUploading] = useState('');
   const fileRef = useRef(null);
@@ -137,7 +137,7 @@ function UnlockedHR({ user, onLock }) {
             self_employment_declaration: hrRes.data.self_employment_declaration||false, terms_accepted: hrRes.data.terms_accepted||false,
           });
           setConsentChecked(!!hrRes.data.gdpr_consent);
-          setDocs({ sia_front: hrRes.data.sia_front_path||null, sia_back: hrRes.data.sia_back_path||null, dbs_certificate: hrRes.data.dbs_certificate_path||null });
+          setDocs({ sia_front: hrRes.data.sia_front_path||null, sia_back: hrRes.data.sia_back_path||null });
         }
       } catch (e) { console.error(e); }
       finally { setLoading(false); }
@@ -329,7 +329,6 @@ function UnlockedHR({ user, onLock }) {
             {[
               { key: 'sia_front', label: 'SIA Licence (Front)' },
               { key: 'sia_back', label: 'SIA Licence (Back)' },
-              { key: 'dbs_certificate', label: 'DBS Certificate' },
             ].map(doc => (
               <div key={doc.key} style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid rgba(255,255,255,0.05)'}}>
                 <div>

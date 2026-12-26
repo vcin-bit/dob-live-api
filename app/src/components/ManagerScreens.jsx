@@ -2400,10 +2400,8 @@ function HRDetailModal({ officer, onClose }) {
             <div style={{marginBottom:'1rem'}}>
               <div style={{fontSize:'0.6875rem',fontWeight:700,color:'var(--text-3)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:'0.375rem'}}>Documents</div>
               {[
-                { key: 'right_to_work_doc', label: 'Right to Work' },
                 { key: 'sia_front', label: 'SIA Licence (Front)' },
                 { key: 'sia_back', label: 'SIA Licence (Back)' },
-                { key: 'dbs_certificate', label: 'DBS Certificate' },
               ].map(doc => (
                 <div key={doc.key} style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0.5rem 0',borderBottom:'1px solid var(--border)'}}>
                   <div>

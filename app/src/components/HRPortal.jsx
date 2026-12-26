@@ -168,7 +168,7 @@ function HRAuthenticated() {
     self_employment_declaration: false, self_employment_declaration_at: null,
     terms_accepted: false, terms_accepted_at: null,
   });
-  const [docs, setDocs] = useState({ sia_front:null, sia_back:null, dbs_certificate:null, right_to_work_doc:null });
+  const [docs, setDocs] = useState({ sia_front:null, sia_back:null });
   const [uploading, setUploading] = useState('');
   const fileRef = useRef(null);
   const [uploadTarget, setUploadTarget] = useState('');
@@ -208,7 +208,7 @@ function HRAuthenticated() {
             self_employment_declaration: hrRes.data.self_employment_declaration||false, self_employment_declaration_at: hrRes.data.self_employment_declaration_at||null,
             terms_accepted: hrRes.data.terms_accepted||false, terms_accepted_at: hrRes.data.terms_accepted_at||null,
           });
-          setDocs({ sia_front: hrRes.data.sia_front_path||null, sia_back: hrRes.data.sia_back_path||null, dbs_certificate: hrRes.data.dbs_certificate_path||null, right_to_work_doc: hrRes.data.right_to_work_doc_path||null });
+          setDocs({ sia_front: hrRes.data.sia_front_path||null, sia_back: hrRes.data.sia_back_path||null });
           // If GDPR already accepted, skip welcome
           if (hrRes.data.gdpr_consent) setTab('home');
         }
@@ -304,7 +304,7 @@ function HRAuthenticated() {
             <p style={{margin:'0 0 0.75rem'}}>By using this portal, you consent to your employer processing the personal data you provide for the following purposes:</p>
             <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Employment Administration</strong> — Managing your employment records, contact details, and emergency contacts to ensure your safety and welfare during duty.</p>
             <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Payroll & Financial</strong> — Processing your National Insurance number for payroll purposes as required by HMRC.</p>
-            <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Regulatory Compliance</strong> — Verifying and storing copies of your SIA licence and DBS certificate as required by the Private Security Industry Act 2001 and BS7858 vetting standards.</p>
+            <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Regulatory Compliance</strong> — Verifying and storing copies of your SIA licence as required by the Private Security Industry Act 2001 and BS7858 vetting standards.</p>
             <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Emergency Procedures</strong> — Holding next of kin and emergency contact information to be used in the event of an incident during your duties.</p>
             <p style={{margin:'0 0 0.75rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Data Retention</strong> — Your data will be retained for the duration of your employment plus 6 years in line with HMRC requirements. Non-statutory records can be deleted earlier upon your request.</p>
             <p style={{margin:0}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Your Rights</strong> — Under UK GDPR, you have the right to access, rectify, or erase your personal data at any time. To exercise these rights, contact your line manager or data controller. All requests will be actioned within 30 days.</p>
@@ -346,10 +346,8 @@ function HRAuthenticated() {
     { label:'Date of birth', done: !!hr?.date_of_birth },
     { label:'NI number', done: !!hr?.ni_number },
     { label:'Bank details', done: !!hr?.bank_account_holder },
-    { label:'Right to work document', done: !!docs.right_to_work_doc || !!hr?.right_to_work_status },
     { label:'SIA licence (front)', done: !!docs.sia_front },
     { label:'SIA licence (back)', done: !!docs.sia_back },
-    { label:'DBS certificate', done: !!docs.dbs_certificate },
   ];
   const completionPct = Math.round((completionItems.filter(i => i.done).length / completionItems.length) * 100);
 
@@ -504,7 +502,7 @@ function HRAuthenticated() {
               {[
                 { label:'Personal Details', desc:'Address, DOB, NI number', tab:'personal', color:'#1a52a8' },
                 { label:'Next of Kin', desc:'Emergency contact details', tab:'nok', color:'#dc2626' },
-                { label:'Documents', desc:'Right to work, SIA licence, DBS certificate', tab:'documents', color:'#7c3aed' },
+                { label:'Documents', desc:'SIA licence, front and back', tab:'documents', color:'#7c3aed' },
                 { label:'Licence Details', desc:'SIA type, number, expiry', tab:'licence', color:'#0891b2' },
                 { label:'Data & Privacy', desc:'GDPR consent, your rights', tab:'privacy', color:'#059669' },
               ].map((a, i) => (
@@ -892,11 +890,11 @@ function HRAuthenticated() {
           <>
             <div style={{marginBottom:'1.25rem'}}>
               <h2 style={{fontSize:'1.125rem',fontWeight:700,color:'#111827',margin:'0 0 0.25rem'}}>Documents</h2>
-              <p style={{fontSize:'0.8125rem',color:'#6b7280',margin:0,lineHeight:1.5}}>Upload your identification documents. These are stored in a private vault with time-limited access.</p>
+              <p style={{fontSize:'0.8125rem',color:'#6b7280',margin:0,lineHeight:1.5}}>Upload both sides of your SIA licence.</p>
             </div>
 
             <div style={{background:'#f5f3ff',border:'1px solid #ddd6fe',borderRadius:'8px',padding:'0.875rem',fontSize:'0.8125rem',color:'#5b21b6',lineHeight:1.5,marginBottom:'1rem'}}>
-              <strong>Why we need this:</strong> Under the Private Security Industry Act 2001, your employer must hold a verified copy of your SIA licence. Your DBS certificate confirms you have been vetted to BS7858 standards. These documents are stored in a secure, encrypted vault and are only accessible to authorised compliance staff.
+              <strong>Why we need this:</strong> We keep a copy of your SIA licence so we can check it. Only you and your managers can open it. Please don't upload passports, DBS certificates or other papers here. Ask your manager how to hand them over.
             </div>
 
             {createPortal(
@@ -905,11 +903,8 @@ function HRAuthenticated() {
             )}
 
             {[
-              // Once a manager has recorded the check, the copy must be kept, so it can only be viewed
-              { key:'right_to_work_doc', label:'Right to Work', desc:'British or Irish passport: a clear photo of the photo page. Anyone else: a screenshot or PDF showing your share code, which starts with W, from gov.uk/prove-right-to-work. Before your first shift we must also hold your original passport and see you with it, or check your share code on gov.uk and see you in person or on a video call.', icon:'🛂', locked: !!hr?.right_to_work_status },
               { key:'sia_front', label:'SIA Licence — Front', desc:'Clear photo of the front of your SIA badge showing your name, licence number, and type.', icon:'🪪' },
               { key:'sia_back', label:'SIA Licence — Back', desc:'Photo of the back of your SIA badge showing the barcode and expiry date.', icon:'🪪' },
-              { key:'dbs_certificate', label:'DBS Certificate', desc:'Scan or photo of your Disclosure and Barring Service certificate.', icon:'📄' },
             ].map(doc => (
               <div key={doc.key} style={{...S.section, display:'flex',alignItems:'flex-start',gap:'1rem'}}>
                 <div style={{width:'44px',height:'44px',background: docs[doc.key] ? '#dcfce7' : '#f3f4f6',borderRadius:'10px',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'1.25rem',flexShrink:0,border: docs[doc.key] ? '1px solid #86efac' : '1px solid #e5e7eb'}}>
@@ -924,13 +919,13 @@ function HRAuthenticated() {
                     {docs[doc.key] && (
                       <>
                         <button onClick={() => viewDoc(doc.key)} style={S.docBtn}>View</button>
-                        {!doc.locked && <button onClick={() => deleteDoc(doc.key)} style={{...S.docBtn, color:'#dc2626', borderColor:'#fecaca'}}>Remove</button>}
+                        <button onClick={() => deleteDoc(doc.key)} style={{...S.docBtn, color:'#dc2626', borderColor:'#fecaca'}}>Remove</button>
                       </>
                     )}
-                    {!(doc.locked && docs[doc.key]) && <button onClick={() => { setUploadTarget(doc.key); fileRef.current?.click(); }} disabled={uploading===doc.key}
+                    <button onClick={() => { setUploadTarget(doc.key); fileRef.current?.click(); }} disabled={uploading===doc.key}
                       style={{...S.docBtn, background: docs[doc.key] ? '#fff' : '#1a52a8', color: docs[doc.key] ? '#374151' : '#fff', borderColor: docs[doc.key] ? '#d1d5db' : '#1a52a8'}}>
                       {uploading===doc.key ? 'Uploading...' : docs[doc.key] ? 'Replace' : 'Upload'}
-                    </button>}
+                    </button>
                   </div>
                 </div>
               </div>

@@ -103,12 +103,18 @@ router.put('/', authenticate, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// POST /api/hr/documents — upload HR document (SIA photo, DBS cert)
+// Only the SIA licence is kept here. Right to work, DBS and other vetting papers are kept
+// outside DOB Live, so they are refused before anything is stored.
+const DOC_TYPES = ['sia_front', 'sia_back'];
+
+// POST /api/hr/documents — upload a photo of the SIA licence
 router.post('/documents', authenticate, upload.single('file'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    const { doc_type } = req.body; // sia_front, sia_back, dbs_certificate
-    if (!doc_type) return res.status(400).json({ error: 'doc_type required' });
+    const { doc_type } = req.body;
+    if (!DOC_TYPES.includes(doc_type)) {
+      return res.status(400).json({ error: 'Only your SIA licence can be uploaded here. Ask your manager how to hand over other papers.' });
+    }
 
     const ext = req.file.originalname.split('.').pop() || 'jpg';
     const path = `${req.user.company_id}/${req.user.id}/${doc_type}_${Date.now()}.${ext}`;
@@ -126,7 +132,12 @@ router.post('/documents', authenticate, upload.single('file'), async (req, res, 
         { user_id: req.user.id, company_id: req.user.company_id, [field]: path, updated_at: new Date().toISOString() },
         { onConflict: 'user_id' }
       );
-    if (updateErr) throw updateErr;
+    if (updateErr) {
+      // Don't leave a file behind that nobody can see
+      const { error: removeErr } = await supabase.storage.from('hr-documents').remove([path]);
+      if (removeErr) console.error('[HR] Could not remove a file whose record was not saved:', removeErr.message);
+      throw updateErr;
+    }
 
     res.json({ path, doc_type });
   } catch (err) { next(err); }
@@ -165,6 +176,7 @@ router.get('/documents/:docType', authenticate, async (req, res, next) => {
 // DELETE /api/hr/documents/:docType — remove a document (right to erasure)
 router.delete('/documents/:docType', authenticate, async (req, res, next) => {
   try {
+    if (!DOC_TYPES.includes(req.params.docType)) return res.status(404).json({ error: 'Document not found' });
     const { data: hr } = await supabase
       .from('officer_hr')
       .select('*')

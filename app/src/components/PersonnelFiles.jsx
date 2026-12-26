@@ -567,7 +567,6 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
             <div style={{ fontWeight: 700, marginBottom: '1rem' }}>Uploaded Documents</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
               {[
-                { key: 'right_to_work_doc', label: 'Right to Work', path: hr?.right_to_work_doc_path },
                 { key: 'sia_front', label: 'SIA Licence (Front)', path: hr?.sia_front_path },
                 { key: 'sia_back', label: 'SIA Licence (Back)', path: hr?.sia_back_path },
               ].map(doc => (
