@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { ReadyToWork, ReadyBadge, useReadiness } from './ReadyToWork';
 
 const VETTING_STATUSES = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETE', 'EXPIRED'];
 const STATUS_COLORS = { NOT_STARTED: '#9ca3af', IN_PROGRESS: '#f59e0b', COMPLETE: '#16a34a', EXPIRED: '#dc2626' };
@@ -10,6 +11,7 @@ export function PersonnelFilesScreen({ user }) {
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
   const [search, setSearch] = useState('');
+  const readiness = useReadiness(selectedId);
 
   useEffect(() => {
     Promise.all([api.users.list(), api.hr.listAll()])
@@ -54,7 +56,10 @@ export function PersonnelFilesScreen({ user }) {
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>{o.email} · {o.role}</div>
                     </div>
                   </div>
-                  <div style={{ fontSize: '0.6875rem', fontWeight: 600, color: STATUS_COLORS[vs], whiteSpace: 'nowrap' }}>{vs.replace(/_/g, ' ')}</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.25rem' }}>
+                    <ReadyBadge status={readiness[o.id]} />
+                    <div style={{ fontSize: '0.6875rem', fontWeight: 600, color: STATUS_COLORS[vs], whiteSpace: 'nowrap' }}>{vs.replace(/_/g, ' ')}</div>
+                  </div>
                 </button>
               );
             })}
@@ -135,6 +140,7 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
 
   const tabs = [
     { key: 'overview', label: 'Overview' },
+    { key: 'ready', label: 'Ready to work' },
     { key: 'details', label: 'Details' },
     { key: 'employment', label: 'Employment' },
     { key: 'addresses', label: 'Addresses' },
@@ -207,10 +213,10 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <span style={{ fontSize: '0.75rem', color: STATUS_COLORS[vettingStatus], fontWeight: 700 }}>{vettingStatus.replace(/_/g, ' ')}</span>
-          <select value={vettingStatus} onChange={e => updateVettingStatus(e.target.value)}
+          {currentUser?.role === 'FD' && currentUser?.id !== userId && <select value={vettingStatus} onChange={e => updateVettingStatus(e.target.value)}
             style={{ padding: '0.25rem 0.5rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--text)' }}>
             {VETTING_STATUSES.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-          </select>
+          </select>}
         </div>
       </div>
 
@@ -272,6 +278,8 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
             )}
           </>
         )}
+
+        {tab === 'ready' && <ReadyToWork userId={userId} />}
 
         {/* ── DETAILS (EDITABLE) ──────────────────────────────── */}
         {tab === 'details' && (

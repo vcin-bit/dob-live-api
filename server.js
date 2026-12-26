@@ -82,6 +82,7 @@ app.use('/api/control',      require('./routes/control'));
 app.use('/api/inspections',  require('./routes/inspections'));
 app.use('/api/updates',      require('./routes/updates'));
 app.use('/api/personnel',    require('./routes/personnel'));
+app.use('/api/readiness',    require('./routes/readiness'));
 app.use('/api/site-checks',  require('./routes/site-checks'));
 app.use('/api/risk-assessments', require('./routes/risk-assessments'));
 app.use('/api/controlled-documents', require('./routes/controlled-documents'));
@@ -118,6 +119,9 @@ require('./services/safetyChecks').start();
 
 // Five-minute check that texts officers on duty when the site's next patrol is overdue.
 require('./services/patrolAlerts').start();
+
+// Ready to work: emails the directors about screening and licence dates. Off until switched on.
+require('./services/readyToWork').start();
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`DOB Live API running on port ${PORT}`));

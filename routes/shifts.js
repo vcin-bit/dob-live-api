@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { checkBooking } = require('../services/readyToWork');
 const { stripFinancialFields, canWriteFinancialFields, dropFinancialWrites } = require('../lib/redact');
 const { resolvePayRate } = require('../lib/resolvePayRate');
 const { findApprovedLeave } = require('../lib/leave');
@@ -132,6 +133,9 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MANAGE
     const clash = await leaveClash(req.user.company_id, officer_id, start_time, end_time)
       || await shiftClash(req.user.company_id, officer_id, site_id, start_time, end_time);
     if (clash) return res.status(409).json({ error: clash });
+    // A new officer can't be given a shift until a director has signed them off.
+    const readiness = await checkBooking(req.user.company_id, officer_id, start_time);
+    if (readiness.block) return res.status(409).json({ error: readiness.block });
 
     // Resolve pay_rate from officer_rates. Fetch pattern rate as fallback if pattern_id given.
     let patternPayRate = null;
@@ -211,6 +215,11 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
           const clash = await leaveClash(req.user.company_id, officerId, startTime, endTime)
             || await shiftClash(req.user.company_id, officerId, siteId, startTime, endTime, req.params.id);
           if (clash) return res.status(409).json({ error: clash });
+        }
+        // Moving a shift to someone else counts as giving them a shift.
+        if (officerId && officerId !== current.officer_id) {
+          const readiness = await checkBooking(req.user.company_id, officerId, startTime);
+          if (readiness.block) return res.status(409).json({ error: readiness.block });
         }
       }
     }
@@ -343,6 +352,12 @@ router.post('/start', authenticate, async (req, res, next) => {
       .eq('status', 'ACTIVE')
       .single();
     if (existing) return res.status(400).json({ error: 'You already have an active shift' });
+
+    // This shift was never booked, so a new officer needs the same sign-off as for a booking.
+    // If the check itself fails, the officer is let through: nobody is stopped by a fault.
+    const readiness = await checkBooking(req.user.company_id, req.user.id, null)
+      .catch(e => { console.error('[ready-to-work] check failed at sign-on:', e.message); return { block: null }; });
+    if (readiness.block) return res.status(403).json({ error: 'You can\'t start a shift yet. Your checks are not finished. Please speak to your manager.' });
 
     const startTime = new Date().toISOString();
     const { rate: resolvedPayRate } = await resolvePayRate({

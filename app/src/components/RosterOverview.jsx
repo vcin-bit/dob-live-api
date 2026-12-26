@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { ReadyNote, notReadyLabel, useReadiness } from './ReadyToWork';
 
 // Roster Overview: every site on one page for a month or a week, with who is on each shift
 // and which shifts have nobody assigned (gaps). Each officer has their own colour.
@@ -37,6 +38,7 @@ export function RosterOverview({ user }) {
   const [gapsOnly, setGapsOnly] = useState(false);
   const [edit, setEdit] = useState(null);
   const [editOfficer, setEditOfficer] = useState('');
+  const readiness = useReadiness(edit?.id);
   const [editError, setEditError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -322,9 +324,10 @@ export function RosterOverview({ user }) {
                 <select id="ro-officer" className="input" style={tall} value={editOfficer} onChange={e => setEditOfficer(e.target.value)}>
                   <option value="">Nobody (leave as a gap)</option>
                   {people.slice().sort((a, b) => officerName(a).localeCompare(officerName(b))).map(p => (
-                    <option key={p.id} value={p.id} disabled={busy.has(p.id)}>{officerName(p)}{busy.has(p.id) ? ' (already on a shift then)' : ''}</option>
+                    <option key={p.id} value={p.id} disabled={busy.has(p.id)}>{officerName(p)}{busy.has(p.id) ? ' (already on a shift then)' : notReadyLabel(readiness[p.id])}</option>
                   ))}
                 </select>
+                {editOfficer !== (edit.officer_id || '') && <ReadyNote status={readiness[editOfficer]} />}
               </div>
               <div className="modal-footer">
                 <button className="btn btn-secondary" onClick={() => setEdit(null)}>Cancel</button>

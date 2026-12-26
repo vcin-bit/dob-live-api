@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
+import { ReadyNote, notReadyLabel, useReadiness } from './ReadyToWork';
 import { PlusIcon } from '@heroicons/react/24/outline';
 
 const OFFICER_COLOURS = [
@@ -656,6 +657,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
   const f = (k, v) => setForm(p => ({...p, [k]: v}));
   const isManager = ['COMPANY','OPS_MANAGER','SUPER_ADMIN'].includes(user?.role);
   const visibleOfficers = siteId ? officers : (allOfficers || officers);
+  const readiness = useReadiness();
 
   // Track the officer and site the shift had when the modal opened.
   // Used below to distinguish "user changed something" from "modal just mounted".
@@ -722,7 +724,7 @@ function ShiftModal({ shift, prefillDate, officers, allOfficers, sites, rates, s
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0.75rem'}}>
           <div className="field" style={{gridColumn:'1/-1'}}><label className="label">Date</label><input type="date" className="input" value={form.date} onChange={e => f('date', e.target.value)} /></div>
           {!siteId && <div className="field" style={{gridColumn:'1/-1'}}><label className="label">Site</label><select className="input" value={form.site_id} onChange={e => f('site_id', e.target.value)}><option value="">Select site</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
-          <div className="field" style={siteId ? {} : {gridColumn:'1/-1'}}><label className="label">Officer</label><select className="input" value={form.officer_id} onChange={e => f('officer_id', e.target.value)}><option value="">Nobody yet (shows as a gap)</option>{visibleOfficers.map(o => <option key={o.id} value={o.id}>{o.first_name} {o.last_name}</option>)}</select></div>
+          <div className="field" style={siteId ? {} : {gridColumn:'1/-1'}}><label className="label">Officer</label><select className="input" value={form.officer_id} onChange={e => f('officer_id', e.target.value)}><option value="">Nobody yet (shows as a gap)</option>{visibleOfficers.map(o => <option key={o.id} value={o.id}>{o.first_name} {o.last_name}{notReadyLabel(readiness[o.id])}</option>)}</select>{form.officer_id !== (shift?.officer_id || '') && <ReadyNote status={readiness[form.officer_id]} />}</div>
           {siteId && <div className="field"><label className="label">Site</label><select className="input" value={form.site_id} disabled>{sites.filter(s => s.id === siteId).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
           <div className="field"><label className="label">Start Time</label><input type="time" className="input" value={form.start_time} onChange={e => f('start_time', e.target.value)} /></div>
           <div className="field"><label className="label">End Time</label><input type="time" className="input" value={form.end_time} onChange={e => f('end_time', e.target.value)} /></div>
