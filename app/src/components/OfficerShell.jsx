@@ -9,6 +9,7 @@ import { OfficerInstructionsScreen, OfficerPoliciesScreen, OfficerNavigation } f
 import OfficerProfile from './OfficerProfile';
 import OfficerHR from './OfficerHR';
 import PlaybookAlerts from './PlaybookAlerts';
+import { SafetyCheckNudge, useSafetyCheck, quickPosition } from './SafetyCheck';
 import PatrolScreen, { PatrolHistoryOfficerScreen } from './PatrolScreen';
 import { HandoverScreen } from './HandoverScreen';
 import OfficerVisitorsScreen from './OfficerVisitors';
@@ -33,15 +34,6 @@ async function findResumableShift(userId, siteId) {
     .sort((x, y) => new Date(y.start_time) - new Date(x.start_time))[0] || null;
 }
 
-// Where the officer is, or nothing after 3 seconds. The phone's own time limit doesn't run while its
-// "allow location?" question is unanswered, and an SOS or safety check must never wait on that.
-function quickPosition() {
-  return Promise.race([
-    new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 })),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('No location in time')), 3000)),
-  ]);
-}
-
 function OfficerApp({ user }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -59,6 +51,7 @@ function OfficerApp({ user }) {
   const [handoverAcked, setHandoverAcked] = useState(false);
 
   const [siteChecks, setSiteChecks] = useState([]);
+  const safety = useSafetyCheck(user, activeShift);
   const [checksCompleted, setChecksCompleted] = useState(false);
   const [checkStates, setCheckStates] = useState({});
   // Published Assignment Instructions this officer has not yet signed at the current revision
@@ -470,6 +463,7 @@ function OfficerApp({ user }) {
     <div className="officer-shell">
       <PlaybookAlerts user={user} site={selectedSite} shift={activeShift} lastPatrolTime={lastPatrolTime} onTaskDismissed={() => setLastPatrolTime(new Date().toISOString())} />
       <OfficerHeader user={user} selectedSite={selectedSite} activeShift={activeShift} />
+      <SafetyCheckNudge user={user} site={selectedSite} shift={activeShift} safety={safety} />
       <div className="officer-content">
 
       <Routes>
@@ -486,6 +480,7 @@ function OfficerApp({ user }) {
             user={user}
             site={selectedSite}
             shift={activeShift}
+            safety={safety}
             onStartShift={startShift}
             onEndShift={endShift}
             onPatrolTimeUpdate={setLastPatrolTime}
@@ -604,7 +599,7 @@ function SitePickerScreen({ sites, onSiteSelect, user }) {
 }
 
 // Officer Dashboard
-function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatrolTimeUpdate }) {
+function OfficerDashboard({ user, site, shift, safety, onStartShift, onEndShift, onPatrolTimeUpdate }) {
   const [recentLogs, setRecentLogs] = useState([]);
   const [todayCount, setTodayCount] = useState(0);
   const [tasks, setTasks] = useState([]);
@@ -613,13 +608,6 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
   const [taskModal, setTaskModal] = useState(null);
   const [taskNotes, setTaskNotes] = useState('');
   const [taskSubmitting, setTaskSubmitting] = useState(false);
-  const [showCheckCall, setShowCheckCall] = useState(false);
-  const [checkPin, setCheckPin] = useState('');
-  const [checkCallSubmitting, setCheckCallSubmitting] = useState(false);
-  const [checkCallDue, setCheckCallDue] = useState(false);
-  const [lastCheckCall, setLastCheckCall] = useState(null);
-  const [checkCallConfirmed, setCheckCallConfirmed] = useState(false);
-  const [checkCallMinsLeft, setCheckCallMinsLeft] = useState(null);
   const [activePatrol, setActivePatrol] = useState(false);
   const [showLogMenu, setShowLogMenu] = useState(false);
   const [clientTasks, setClientTasks] = useState([]);
@@ -657,10 +645,6 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
         const done = new Set();
         (todayResponse.data || []).forEach(l => { if (l.type_data?.scheduled_task_id) done.add(l.type_data.scheduled_task_id); });
         setCompletedTaskIds(done);
-        // Set last check call from server data — only from current shift
-        const shiftStart = shift?.checked_in_at || shift?.start_time;
-        const lastSafetyCheck = (todayResponse.data || []).find(l => l.type_data?.check_call === true && !l.type_data?.missed_check && shiftStart && new Date(l.occurred_at) >= new Date(shiftStart));
-        if (lastSafetyCheck) setLastCheckCall(new Date(lastSafetyCheck.occurred_at));
         // Load client tasks for this site
         try {
           const clientTasksRes = await api.alerts.list({ site_id: site.id, status: 'open' });
@@ -697,31 +681,6 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
       return () => clearInterval(interval);
     }
   }, [site, user]);
-
-  // Hourly check call timer — ticks every 15 seconds for smooth countdown
-  useEffect(() => {
-    if (!shift) { setCheckCallDue(false); setCheckCallMinsLeft(null); return; }
-    let audioPlayed = false;
-    const check = () => {
-      const last = lastCheckCall || (shift.checked_in_at ? new Date(shift.checked_in_at) : new Date());
-      const elapsed = (Date.now() - last.getTime()) / 60000;
-      const remaining = Math.max(0, Math.ceil(60 - elapsed));
-      setCheckCallMinsLeft(remaining);
-      if (elapsed >= 55 && elapsed < 40000) {
-        setCheckCallDue(true);
-        if (!audioPlayed) {
-          audioPlayed = true;
-          try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(); o.frequency.value = 800; o.connect(ctx.destination); o.start(); setTimeout(() => o.stop(), 500); } catch {}
-        }
-      } else {
-        setCheckCallDue(false);
-        audioPlayed = false;
-      }
-    };
-    check(); // run immediately
-    const t = setInterval(check, 15000); // tick every 15 seconds
-    return () => clearInterval(t);
-  }, [shift, lastCheckCall]);
 
   // Fetch logs for selected history date
   useEffect(() => {
@@ -885,9 +844,9 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
       {/* Check Call + Panic */}
       {shift && (
         <div style={{display:'flex',gap:'0.5rem',marginBottom:'0.625rem'}}>
-          <button onClick={() => { setShowCheckCall(true); setCheckPin(''); }}
-            style={{flex:2,padding:'0.875rem',background: checkCallDue ? 'rgba(239,68,68,0.2)' : 'rgba(59,130,246,0.1)',border:`2px solid ${checkCallDue ? 'rgba(239,68,68,0.5)' : 'rgba(59,130,246,0.25)'}`,borderRadius:'10px',color: checkCallDue ? '#ef4444' : '#60a5fa',fontSize:'0.9375rem',fontWeight:700,cursor:'pointer',animation: checkCallDue ? 'pulse 1s infinite' : 'none'}}>
-            📞 {checkCallDue ? 'SAFETY CHECK DUE NOW' : checkCallMinsLeft != null ? `Safety Check — ${checkCallMinsLeft} min${checkCallMinsLeft !== 1 ? 's' : ''}` : 'Safety Check'}
+          <button onClick={safety.start}
+            style={{flex:2,padding:'0.875rem',background: safety.warning ? 'rgba(239,68,68,0.2)' : 'rgba(59,130,246,0.1)',border:`2px solid ${safety.warning ? 'rgba(239,68,68,0.5)' : 'rgba(59,130,246,0.25)'}`,borderRadius:'10px',color: safety.warning ? '#ef4444' : '#60a5fa',fontSize:'0.9375rem',fontWeight:700,cursor:'pointer',animation: safety.warning ? 'pulse 1s infinite' : 'none'}}>
+            📞 {safety.warning ? (safety.due ? 'SAFETY CHECK DUE NOW' : 'DO YOUR SAFETY CHECK') : safety.minsLeft != null ? `Safety Check — ${safety.minsLeft} min${safety.minsLeft !== 1 ? 's' : ''}` : 'Safety Check'}
           </button>
           <button onClick={async () => {
             if (!confirm('ACTIVATE PANIC ALERT? This will immediately alert the control room.')) return;
@@ -905,55 +864,6 @@ function OfficerDashboard({ user, site, shift, onStartShift, onEndShift, onPatro
           }} style={{flex:1,padding:'0.875rem',background:'rgba(239,68,68,0.2)',border:'2px solid rgba(239,68,68,0.5)',borderRadius:'10px',color:'#ef4444',fontSize:'0.9375rem',fontWeight:700,cursor:'pointer'}}>
             🚨 SOS
           </button>
-        </div>
-      )}
-
-      {/* Check Call PIN Modal */}
-      {showCheckCall && (
-        <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.75)',zIndex:9999,display:'flex',alignItems:'center',justifyContent:'center',padding:'1rem'}}>
-          <div style={{background:'#0f1929',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'16px',padding:'1.5rem',width:'100%',maxWidth:'320px',textAlign:'center'}}>
-            <div style={{fontSize:'16px',fontWeight:700,color:'#fff',marginBottom:'4px'}}>Safety Check</div>
-            <div style={{fontSize:'13px',color:'rgba(255,255,255,0.4)',marginBottom:'20px'}}>Enter your PIN to confirm</div>
-            <input type="text" inputMode="numeric" maxLength={4} value={checkPin} onChange={e => setCheckPin(e.target.value.replace(/\D/g,''))}
-              autoFocus placeholder="● ● ● ●"
-              style={{width:'100%',background:'rgba(255,255,255,0.07)',border:'1.5px solid rgba(59,130,246,0.3)',borderRadius:'10px',padding:'16px',fontSize:'28px',color:'#fff',textAlign:'center',letterSpacing:'0.5em',boxSizing:'border-box',fontFamily:'monospace'}} />
-            <div style={{display:'flex',gap:'8px',marginTop:'16px'}}>
-              <button onClick={() => setShowCheckCall(false)}
-                style={{flex:1,padding:'13px',background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'10px',color:'rgba(255,255,255,0.6)',fontSize:'14px',fontWeight:600,cursor:'pointer'}}>Cancel</button>
-              <button disabled={checkPin.length !== 4 || checkCallSubmitting} onClick={async () => {
-                setCheckCallSubmitting(true);
-                let lat, lng;
-                try { const p = await quickPosition(); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
-                try {
-                  await api.escalation.checkCall({ pin: checkPin, site_id: site?.id, shift_id: shift?.id, lat, lng });
-                  setLastCheckCall(new Date());
-                  setCheckCallDue(false);
-                  setShowCheckCall(false);
-                  setCheckCallConfirmed(true);
-                  setTimeout(() => setCheckCallConfirmed(false), 3000);
-                } catch (e) {
-                  alert(e.message || 'Invalid PIN');
-                }
-                finally { setCheckCallSubmitting(false); }
-              }} style={{flex:2,padding:'13px',background:'rgba(74,222,128,0.15)',border:'1.5px solid rgba(74,222,128,0.4)',borderRadius:'10px',color:'#4ade80',fontSize:'14px',fontWeight:700,cursor:'pointer',opacity: checkPin.length === 4 ? 1 : 0.5}}>
-                {checkCallSubmitting ? 'Verifying...' : 'Confirm'}
-              </button>
-            </div>
-            {!user.safe_pin && (
-              <div style={{marginTop:'12px',fontSize:'11px',color:'#f59e0b'}}>No PIN set — go to Profile to set your safe & duress PINs</div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Safety Check Confirmation */}
-      {checkCallConfirmed && (
-        <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:9999,display:'flex',alignItems:'center',justifyContent:'center'}}>
-          <div style={{background:'#0f1929',borderRadius:'16px',padding:'2rem 3rem',textAlign:'center'}}>
-            <div style={{fontSize:'3rem',marginBottom:'0.5rem'}}>✓</div>
-            <div style={{fontSize:'18px',fontWeight:700,color:'#4ade80',marginBottom:'4px'}}>Safety Check Confirmed</div>
-            <div style={{fontSize:'13px',color:'rgba(255,255,255,0.4)'}}>Logged at {new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}</div>
-          </div>
         </div>
       )}
 

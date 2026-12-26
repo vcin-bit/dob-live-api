@@ -131,3 +131,20 @@ test('if texts are down the warning goes by email', () => quietly(async () => {
   await tick({ retryMs: 1, now: () => Date.now() + 3600000 * 2 });
   assert.equal(emails.length, 1); assert.match(emails[0].subject, /not working/); assert.doesNotMatch(emails[0].html, /Sam|Example/);
 }));
+
+test('the officer is emailed once when a check is due, before any text, with no names in it', async () => {
+  shift.officer.email = 'officer@example.test';
+  await run(-1); assert.equal(emails.length, 0);
+  shift.checked_in_at = new Date(Date.now() - 61 * 60000).toISOString();
+  await runSafetyChecks(); await runSafetyChecks();
+  assert.equal(emails.length, 1); assert.deepEqual(sent, []);
+  assert.equal(emails[0].to, 'officer@example.test');
+  assert.doesNotMatch(emails[0].subject + emails[0].html, /Sam|Example Park/);
+});
+test('an officer with no phone number still gets the email', async () => {
+  shift.officer.email = 'officer@example.test'; shift.officer.phone = null;
+  await run(6); assert.equal(emails.length, 1); assert.deepEqual(sent, []);
+});
+test('no officer email: every other step is as before', async () => {
+  await run(5); assert.deepEqual(sent, [['text', OFFICER]]); assert.equal(emails.length, 0);
+});

@@ -58,6 +58,12 @@ const call = (twilio, to, words) => twilio.calls.create({
   from: process.env.TWILIO_PHONE_NUMBER, to,
 });
 
+const DUE_EMAIL = `<p>Your DOB Live safety check is due.</p>
+<p>Please open DOB Live and do your safety check now: <a href="https://app.doblive.co.uk">app.doblive.co.uk</a></p>
+<p>If you have just done it, ignore this email.</p>
+<p>Risk Secured control room</p>`;
+
+const emailed = new Map(); // shift id -> the check the officer was emailed about, so each late check gets one email
 const told = new Map(); // shift id -> when control was last told, so a failed save can't repeat it over and over
 const owed = new Set(); // shift ids where we know control was claimed for but not reached
 
@@ -83,7 +89,7 @@ async function checkShift(shift, now, twilio, results) {
 
   if (minsSinceLastCheck < 60) {
     if (level > 0 && lastCheck) await claim(shift, 0, null);
-    told.delete(shift.id); owed.delete(shift.id);
+    told.delete(shift.id); owed.delete(shift.id); emailed.delete(shift.id);
     return;
   }
 
@@ -91,6 +97,16 @@ async function checkShift(shift, now, twilio, results) {
   results.overdue++;
   const sinceLastStep = shift.last_safety_alert_at ? now - new Date(shift.last_safety_alert_at) : Infinity;
   const tooSoon = level > 0 && sinceLastStep < STEP_GAP_MS;
+
+  // A free nudge as soon as the check is due, before any paid text. It is never waited for and its
+  // failure is never reported as a fault, so it can't hold up or change the alerts below.
+  const dueSince = +(lastCheck ? new Date(lastCheck.occurred_at) : shiftStart);
+  if (shift.officer.email && minsOverdue < 20 && level < 4 && emailed.get(shift.id) !== dueSince) {
+    emailed.set(shift.id, dueSince);
+    attempt('email to officer', async () => {
+      if (await sendEmail({ to: shift.officer.email, subject: 'Your safety check is due now', html: DUE_EMAIL }) !== true) throw new Error('not sent');
+    }).then(ok => { if (!ok && emailed.get(shift.id) === dueSince) emailed.delete(shift.id); }); // the next pass tries again
+  }
 
   if (minsOverdue >= 5 && level < 1 && twilio && officerPhone) {
     if (!await claim(shift, 1, at)) return;
@@ -156,7 +172,7 @@ async function runSafetyChecks(now = new Date()) {
   const twilio = getTwilio();
   const shifts = await must('read active shifts', supabase
     .from('shifts')
-    .select('*, officer:users!shifts_officer_id_fkey(id, first_name, last_name, phone, company_id), site:sites(id, name)')
+    .select('*, officer:users!shifts_officer_id_fkey(id, first_name, last_name, phone, email, company_id), site:sites(id, name)')
     .eq('status', 'ACTIVE'));
 
   const problems = [];
