@@ -6,6 +6,10 @@ const WARN_BEFORE = 5;
 const RING_WARN_MS = 60 * 1000;
 const RING_DUE_MS = 20 * 1000;
 const QUIET_MS = 5 * 60 * 1000;
+const TYPING_MS = 60 * 1000;    // an open PIN box only holds the sound off this long after the last key
+const ASK_MS = 5 * 60 * 1000;   // how often the server is asked: a check on this phone moves the clock at once
+const ASK_AGAIN_MS = 60 * 1000;
+const SOS_KEY = 'dob_sos_quiet';
 
 // Where the officer is, or nothing after 3 seconds. The phone's own time limit doesn't run while its
 // "allow location?" question is unanswered, and an SOS or safety check must never wait on that.
@@ -23,6 +27,21 @@ function wakeAudio() {
     if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state !== 'running') audio.resume().catch(() => {});
   } catch {}
+}
+
+// Stops anything sounding now, and drops the player so nothing is left to finish on the next tap.
+function stopSound() {
+  try { navigator.vibrate?.(0); } catch {}
+  try { audio?.close().catch(() => {}); } catch {}
+  audio = null;
+}
+
+// Kept on the phone so closing and opening the app can't bring the sound back after an SOS.
+function savedSos(shiftId) {
+  try { const s = JSON.parse(localStorage.getItem(SOS_KEY)); return s?.shiftId === shiftId ? s.time : 0; } catch { return 0; }
+}
+function saveSos(shiftId, time) {
+  try { time ? localStorage.setItem(SOS_KEY, JSON.stringify({ shiftId, time })) : localStorage.removeItem(SOS_KEY); } catch {}
 }
 
 function ring() {
@@ -43,7 +62,9 @@ export function useSafetyCheck(user, shift) {
   const [last, setLast] = useState(null);     // { shiftId, time }: the latest check, or the shift start
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState(false);
+  const [typedAt, setTypedAt] = useState(0);
   const [quietUntil, setQuietUntil] = useState(0);
+  const [sos, setSos] = useState(null);       // { shiftId, time }: an SOS silences everything until the next check
   const needed = !!shift && shift.check_calls_required !== false;
   const shiftId = needed ? shift.id : null;
   const shiftStart = needed ? (shift.checked_in_at || shift.start_time) : null;
@@ -53,17 +74,18 @@ export function useSafetyCheck(user, shift) {
 
   useEffect(() => {
     if (!shiftId || !shiftStart) return;
-    let live = true;
-    const load = () => api.logs.list({ officer_id: user.id, log_type: 'WELFARE_CHECK', from: new Date(shiftStart).toISOString(), limit: 20 })
-      .then(res => {
-        if (!live) return;
+    let live = true, t;
+    const load = async () => {
+      let wait = ASK_MS;
+      try {
+        const res = await api.logs.list({ officer_id: user.id, log_type: 'WELFARE_CHECK', from: new Date(shiftStart).toISOString(), limit: 20 });
         const check = (res.data || []).find(l => l.type_data?.check_call === true && !l.type_data?.missed_check);
-        record(new Date(check ? check.occurred_at : shiftStart).getTime());
-      })
-      .catch(() => {}); // no signal: carry on from the last check we know about
+        if (live) record(new Date(check ? check.occurred_at : shiftStart).getTime());
+      } catch { wait = ASK_AGAIN_MS; } // no signal: carry on from the last check we know about
+      if (live) t = setTimeout(load, wait);
+    };
     load();
-    const t = setInterval(load, 60000);
-    return () => { live = false; clearInterval(t); };
+    return () => { live = false; clearTimeout(t); };
   }, [shiftId, shiftStart, user?.id, record]);
 
   useEffect(() => {
@@ -80,23 +102,29 @@ export function useSafetyCheck(user, shift) {
   const left = known ? CHECK_EVERY - (now - last.time) / 60000 : null;
   const warning = known && left <= WARN_BEFORE;
   const due = known && left <= 0;
-  const quiet = now < quietUntil;
+  const sosAt = sos?.shiftId === shiftId ? sos.time : savedSos(shiftId);
+  const sosQuiet = !!sosAt && !(known && last.time > sosAt);
+  const quiet = sosQuiet || now < quietUntil;
+  const typing = open && now - typedAt < TYPING_MS;
 
   useEffect(() => {
-    if (!warning || quiet || open) return;
+    if (!warning || quiet || typing) return;
     ring();
     const t = setInterval(ring, due ? RING_DUE_MS : RING_WARN_MS);
     return () => clearInterval(t);
-  }, [warning, due, quiet, open]);
+  }, [warning, due, quiet, typing]);
 
   return {
     minsLeft: known ? Math.max(0, Math.ceil(left)) : null,
     minsLate: due ? Math.floor(-left) : 0,
     warning, due, quiet, open,
-    start: () => setOpen(true),
+    start: () => { setNow(Date.now()); setTypedAt(Date.now()); setOpen(true); },
+    typed: () => { setNow(Date.now()); setTypedAt(Date.now()); },
     close: () => setOpen(false),
-    hush: () => { setNow(Date.now()); setQuietUntil(Date.now() + QUIET_MS); },
-    done: () => { setNow(Date.now()); setQuietUntil(0); record(Date.now()); setOpen(false); },
+    hush: () => { setNow(Date.now()); setQuietUntil(Date.now() + QUIET_MS); stopSound(); },
+    // Before an SOS is sent: a beep could give away an officer who is hiding.
+    silenceForSos: () => { stopSound(); const time = Date.now(); saveSos(shiftId, time); setSos({ shiftId, time }); },
+    done: () => { setNow(Date.now()); setQuietUntil(0); saveSos(null, 0); setSos({ shiftId, time: 0 }); record(Date.now()); setOpen(false); },
   };
 }
 
@@ -145,7 +173,7 @@ export function SafetyCheckNudge({ user, site, shift, safety }) {
           <div style={{background:'#0f1929',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'16px',padding:'1.5rem',width:'100%',maxWidth:'320px',textAlign:'center'}}>
             <div style={{fontSize:'16px',fontWeight:700,color:'#fff',marginBottom:'4px'}}>Safety Check</div>
             <div style={{fontSize:'13px',color:'rgba(255,255,255,0.4)',marginBottom:'20px'}}>Enter your PIN to confirm</div>
-            <input type="text" inputMode="numeric" maxLength={4} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,''))}
+            <input type="text" inputMode="numeric" maxLength={4} value={pin} onChange={e => { setPin(e.target.value.replace(/\D/g,'')); safety.typed(); }}
               autoFocus aria-label="Safety check PIN" placeholder="● ● ● ●"
               style={{width:'100%',background:'rgba(255,255,255,0.07)',border:'1.5px solid rgba(59,130,246,0.3)',borderRadius:'10px',padding:'16px',fontSize:'28px',color:'#fff',textAlign:'center',letterSpacing:'0.5em',boxSizing:'border-box',fontFamily:'monospace'}} />
             <div style={{display:'flex',gap:'8px',marginTop:'16px'}}>

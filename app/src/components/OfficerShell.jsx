@@ -850,6 +850,7 @@ function OfficerDashboard({ user, site, shift, safety, onStartShift, onEndShift,
           </button>
           <button onClick={async () => {
             if (!confirm('ACTIVATE PANIC ALERT? This will immediately alert the control room.')) return;
+            safety.silenceForSos();
             let lat, lng;
             try { const p = await quickPosition(); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
             const sos = () => api.escalation.panic({ site_id: site?.id, shift_id: shift?.id, lat, lng });
