@@ -58,13 +58,19 @@ ALTER TABLE public.officer_training_log ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.officer_training, public.officer_training_log FROM anon, authenticated;
 
 -- Deletes one leaver's training records for good, all or nothing. It checks the leaving date
--- itself, and leaves one line saying a clear-out was done, with no name. Never runs on its own.
+-- itself, and refuses if any record was added, signed or cancelled since the cut-off, so a
+-- mistyped leaving date can't delete recent records. It leaves one line saying a clear-out was
+-- done, with no name. Never runs on its own.
 CREATE OR REPLACE FUNCTION public.clear_training_records(p_company uuid, p_user uuid, p_actor uuid, p_years integer) RETURNS integer
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
-DECLARE n integer; gone date;
+DECLARE n integer; gone date; cutoff date;
 BEGIN
   SELECT left_on INTO gone FROM users WHERE id = p_user AND company_id = p_company AND active = false FOR UPDATE;
-  IF gone IS NULL OR p_years IS NULL OR p_years < 1 OR gone + make_interval(years => p_years) > (now() AT TIME ZONE 'Europe/London')::date THEN
+  cutoff := (now() AT TIME ZONE 'Europe/London')::date - make_interval(years => p_years);
+  IF gone IS NULL OR p_years IS NULL OR p_years < 6 OR gone > cutoff OR EXISTS (
+    SELECT 1 FROM officer_training WHERE user_id = p_user AND company_id = p_company
+      AND greatest(completed_on, can_do_on, (seen_at AT TIME ZONE 'Europe/London')::date, (cancelled_at AT TIME ZONE 'Europe/London')::date) > cutoff
+  ) THEN
     RAISE EXCEPTION 'These records must still be kept' USING ERRCODE = 'P0001';
   END IF;
   DELETE FROM officer_training WHERE user_id = p_user AND company_id = p_company;

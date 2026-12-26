@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useUser, useAuth, useSignIn, SignedIn, SignedOut } from '@clerk/clerk-react';
 import { api } from '../lib/api';
-import { MyTraining, TrainingPrivacy } from './Training';
+import { MyTraining, TrainingPrivacy, TrainingPrivacyLine } from './Training';
 
 const SIA_TYPES = ['Security Guarding','Door Supervisor','CCTV Operator','Close Protection','Vehicle Immobiliser','Key Holding'];
 
@@ -307,6 +307,7 @@ function HRAuthenticated() {
             <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Payroll & Financial</strong> — Processing your National Insurance number for payroll purposes as required by HMRC.</p>
             <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Regulatory Compliance</strong> — Verifying and storing copies of your SIA licence and DBS certificate as required by the Private Security Industry Act 2001 and BS7858 vetting standards.</p>
             <p style={{margin:'0 0 0.5rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Emergency Procedures</strong> — Holding next of kin and emergency contact information to be used in the event of an incident during your duties.</p>
+            <TrainingPrivacyLine />
             <p style={{margin:'0 0 0.75rem'}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Data Retention</strong> — Your data will be retained for the duration of your employment plus 6 years in line with HMRC requirements. Non-statutory records can be deleted earlier upon your request.</p>
             <p style={{margin:0}}><strong style={{color:'rgba(255,255,255,0.7)'}}>Your Rights</strong> — Under UK GDPR, you have the right to access, rectify, or erase your personal data at any time. To exercise these rights, contact your line manager or data controller. All requests will be actioned within 30 days.</p>
           </div>

@@ -60,7 +60,7 @@ export function TrainingScreen() {
                 <input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} /> Only people who need something
               </label>
             </div>
-            <div style={{ ...small, marginBottom: '0.75rem' }}>Press a name to open their record. A tick means a manager has watched them do it. Site inductions are not on here yet.</div>
+            <div style={{ ...small, marginBottom: '0.75rem' }}>Press a name to open their record. A tick means a manager has checked they can do it. Site inductions are not on here yet.</div>
             <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
               <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
                 <thead><tr>
@@ -81,7 +81,7 @@ export function TrainingScreen() {
                       {p.courses.map(c => (
                         <td key={c.course} style={{ ...cell, background: LOOK[c.state].back, color: LOOK[c.state].colour, fontWeight: 600 }}>
                           {c.state !== 'none' && <>
-                            <div>{LOOK[c.state].text}{c.can_do && <span title="Seen doing it" aria-label="Seen doing it"> ✓</span>}</div>
+                            <div>{LOOK[c.state].text}{c.can_do && <span title="Checked they can do it" aria-label="Checked they can do it"> ✓</span>}</div>
                             {c.completed_on && <div style={{ fontWeight: 400, fontSize: '0.6875rem' }}>{c.ends_on ? (c.state === 'ended' ? '' : 'Ends ') + nice(c.ends_on) : `Passed ${nice(c.completed_on)}`}</div>}
                           </>}
                         </td>
@@ -208,21 +208,21 @@ function Course({ r, state, canEdit, busy, onAct }) {
           <div style={{ fontWeight: 700 }}>{r.label} {state ? <Tag state={state} /> : <span style={{ ...small, fontWeight: 400 }}>(older)</span>}</div>
           <div style={small}>Passed {nice(r.completed_on)}. {r.ends_on ? `Ends ${nice(r.ends_on)}.` : 'No end date.'} Trained by {r.provider}.</div>
           <div style={small}>Checked by {r.seen_by_name}, {nice(r.seen_at)}.</div>
-          <div style={{ ...small, fontWeight: 600, color: r.can_do_on ? GREEN : 'var(--text-3)' }}>{r.can_do_on ? `✓ Seen doing it by ${r.can_do_by_name}, ${nice(r.can_do_on)}.` : 'Not yet seen doing it.'}</div>
+          <div style={{ ...small, fontWeight: 600, color: r.can_do_on ? GREEN : 'var(--text-3)' }}>{r.can_do_on ? `✓ Checked they can do it by ${r.can_do_by_name}, ${nice(r.can_do_on)}.` : 'Not yet checked they can do it.'}</div>
         </div>
         {canEdit && (
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
-            {!r.can_do_on && !open && state && <button className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>I watched them do it</button>}
+            {!r.can_do_on && !open && state && <button className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>I've checked they can do it</button>}
             <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Mark "${r.label}" as a mistake? It stays in the history.`)) onAct({ action: 'cancel', id: r.id }); }}>Mark as a mistake</button>
           </div>
         )}
       </div>
       {open && (
         <div style={{ marginTop: '0.75rem' }}>
-          <div className="field" style={{ maxWidth: '14rem' }}><label className="label" htmlFor={`cd-${r.id}`}>Date you watched them</label>
+          <div className="field" style={{ maxWidth: '14rem' }}><label className="label" htmlFor={`cd-${r.id}`}>Date you checked</label>
             <input id={`cd-${r.id}`} className="input" type="date" min={r.completed_on} max={today()} value={on} onChange={e => setOn(e.target.value)} /></div>
           <label style={{ ...small, display: 'flex', gap: '0.5rem', margin: '0.5rem 0', cursor: 'pointer' }}>
-            <input type="checkbox" checked={sure} onChange={e => setSure(e.target.checked)} /> I watched them myself, and they can do this at work.</label>
+            <input type="checkbox" checked={sure} onChange={e => setSure(e.target.checked)} /> I checked this myself, not on someone else's word.</label>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button className="btn btn-primary btn-sm" disabled={busy || !sure} onClick={async () => { if (await onAct({ action: 'can_do', id: r.id, can_do_on: on, confirm: sure })) setOpen(false); }}>Sign</button>
             <button className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>Cancel</button>
@@ -265,7 +265,8 @@ export function MyTraining() {
   const line = { fontSize: '0.8125rem', color: '#4b5563', lineHeight: 1.5 };
   return (
     <div>
-      <h2 style={{ fontSize: '1.125rem', fontWeight: 700, color: '#111827', margin: '0 0 0.75rem' }}>My training</h2>
+      <h2 style={{ fontSize: '1.125rem', fontWeight: 700, color: '#111827', margin: '0 0 0.5rem' }}>My training</h2>
+      {r.privacy && <p style={{ ...line, margin: '0 0 1rem' }}>{r.privacy}</p>}
       {r.failed ? <Problem text="Could not load your training. Please try again." />
         : !r.enabled || !r.data.length ? <p style={line}>Nothing recorded yet.</p>
         : r.data.map(c => (
@@ -273,10 +274,10 @@ export function MyTraining() {
             <div style={{ fontWeight: 700, color: '#111827' }}>{c.label} {LOOK[c.state] ? <Tag state={c.state} /> : <span style={{ ...line, fontWeight: 400 }}>(older)</span>}</div>
             <div style={line}>Passed {nice(c.completed_on)}. {c.ends_on ? `Ends ${nice(c.ends_on)}.` : 'No end date.'}</div>
             <div style={line}>Trained by {c.provider}. Checked by {c.seen_by_name}.</div>
-            {c.can_do_on && <div style={{ ...line, color: GREEN, fontWeight: 600 }}>✓ Seen doing it by {c.can_do_by_name}, {nice(c.can_do_on)}.</div>}
+            {c.can_do_on && <div style={{ ...line, color: GREEN, fontWeight: 600 }}>✓ Checked you can do it by {c.can_do_by_name}, {nice(c.can_do_on)}.</div>}
           </div>
         ))}
-      {r.enabled && <p style={{ ...line, color: '#6b7280', marginTop: '1rem' }}>Something wrong or missing? Tell your manager. How we use this is in the Privacy tab.</p>}
+      {r.enabled && <p style={{ ...line, color: '#6b7280', marginTop: '1rem' }}>Something wrong or missing? Tell your manager.</p>}
     </div>
   );
 }
@@ -285,4 +286,11 @@ export function TrainingPrivacy({ style, titleStyle }) {
   const r = useMine();
   if (!r?.privacy) return null;
   return <div style={style}><div style={titleStyle}>Your training record</div><div style={{ fontSize: '0.8125rem', color: '#4b5563', lineHeight: 1.5 }}>{r.privacy}</div></div>;
+}
+
+// The same words in the box officers accept the first time they sign in
+export function TrainingPrivacyLine() {
+  const r = useMine();
+  if (!r?.privacy) return null;
+  return <p style={{ margin: '0 0 0.5rem' }}><strong style={{ color: 'rgba(255,255,255,0.7)' }}>Training</strong> — {r.privacy}</p>;
 }

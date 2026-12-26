@@ -40,8 +40,12 @@ test('one person with two logins counts as the same person', () => {
   assert.equal(T.samePerson({ id: '1' }, { id: '2' }), false);
 });
 test('records can be cleared only 6 years after someone inactive left', () => {
-  assert.equal(T.canClear({ active: false, left_on: '2020-12-26' }, '2026-12-26'), true);
-  assert.equal(T.canClear({ active: false, left_on: '2020-12-27' }, '2026-12-26'), false);
-  assert.equal(T.canClear({ active: true, left_on: '2020-01-01' }, '2026-12-26'), false);
-  assert.equal(T.canClear({ active: false, left_on: null }, '2026-12-26'), false);
+  const can = (user, ...records) => T.canClear(user, records, '2026-12-26');
+  const gone = { active: false, left_on: '2020-12-26' }, old = { completed_on: '2020-01-01', seen_at: '2020-01-02T10:00:00Z' };
+  assert.equal(can(gone, old), true);
+  assert.equal(can({ active: false, left_on: '2020-12-27' }, old), false);
+  assert.equal(can({ active: true, left_on: '2020-01-01' }, old), false);
+  assert.equal(can({ active: false, left_on: null }, old), false);
+  // A mistyped leaving date, with anything recent on file, clears nothing.
+  for (const recent of [{ seen_at: '2026-12-01T10:00:00Z' }, { can_do_on: '2026-12-01' }, { cancelled_at: '2026-12-01T10:00:00Z' }, { completed_on: '2026-12-01' }]) assert.equal(can({ active: false, left_on: '2016-12-26' }, old, { ...old, ...recent }), false);
 });

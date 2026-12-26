@@ -83,7 +83,7 @@ async function detail(req, user) {
   const own = T.samePerson(req.user, user);
   return {
     enabled: true, courses: T.COURSES, warn_days: T.WARN_DAYS, keep_years: T.KEEP_YEARS,
-    name: nameOf(user), active: user.active !== false, left_on: user.left_on, can_clear: T.canClear(user) && records.length > 0,
+    name: nameOf(user), active: user.active !== false, left_on: user.left_on, can_clear: T.canClear(user, records) && records.length > 0,
     can_edit: EDIT_ROLES.includes(req.user.role) && !own, own_file: own,
     standing: T.standing(records), records: await withNames(records, companyId), log,
   };
@@ -126,15 +126,17 @@ function changeFor(body, user, records, me) {
     if (!record || record.cancelled_at) throw bad('That record has changed. Please look again.', 409);
     const what = `${T.courseOf(record.course)?.label || record.course}, passed ${nice(record.completed_on)}`;
     if (body.action === 'cancel') return { id: record.id, update: { cancelled_at: now, cancelled_by: me.id }, detail: `${what}: marked as a mistake` };
-    if (body.confirm !== true) throw bad('Please tick the box to confirm you watched them.');
+    if (body.confirm !== true) throw bad('Please tick the box to confirm you checked them yourself.');
     if (record.can_do_on) throw bad('This is already signed.', 409);
-    const can_do_on = pastDate(body.can_do_on, 'the date you watched them');
+    const can_do_on = pastDate(body.can_do_on, 'the date you checked them');
     if (can_do_on < record.completed_on) throw bad('That is before they passed the course.');
-    return { id: record.id, onlyIfNull: 'can_do_on', update: { can_do_on, can_do_by: me.id }, detail: `${what}: seen doing it on ${nice(can_do_on)}` };
+    return { id: record.id, onlyIfNull: 'can_do_on', update: { can_do_on, can_do_by: me.id }, detail: `${what}: checked they can do it on ${nice(can_do_on)}` };
   }
   if (body.action === 'left') {
     if (user.active !== false) throw bad('Make them inactive first.');
     const left_on = pastDate(body.left_on, 'the date they left');
+    const newest = records.filter(r => !r.cancelled_at).flatMap(r => [r.completed_on, r.can_do_on]).filter(Boolean).sort().pop();
+    if (newest && left_on < newest) throw bad(`That is before their newest training date, ${nice(newest)}. Please check the date.`);
     return { left_on, detail: `Left on ${nice(left_on)}` };
   }
   throw bad('Unknown action.');
@@ -148,7 +150,7 @@ router.post('/:userId', authenticate, requireRole(...EDIT_ROLES), handle(async (
 
   if (body.action === 'clear') {
     if (body.confirm !== true) throw bad('Please confirm first.');
-    if (!T.canClear(user)) throw bad(`Records are kept for ${T.KEEP_YEARS} years after someone leaves.`);
+    if (!T.canClear(user, await recordsFor(companyId, user.id))) throw bad(`Records are kept for ${T.KEEP_YEARS} years after someone leaves, and for ${T.KEEP_YEARS} years after they were last changed.`);
     must(await supabase.rpc('clear_training_records', { p_company: companyId, p_user: user.id, p_actor: me.id, p_years: T.KEEP_YEARS }));
     return res.json(await detail(req, user));
   }
