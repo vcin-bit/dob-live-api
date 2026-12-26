@@ -222,10 +222,15 @@ function ManagerSidebar({ user, open, onClose }) {
       items: [
         { to: '/team',      icon: UsersIcon,                 label: 'Team' },
         { to: '/personnel', icon: DocumentTextIcon,          label: 'Personnel Files' },
-        { to: '/training',  icon: ClipboardDocumentListIcon, label: 'Training' },
         { to: '/rates',     icon: ChartBarIcon,              label: 'Pay Rates' },
         { to: '/updates',   icon: DocumentTextIcon,          label: 'Company Updates', badge: commentCount || null },
         ...(['SUPER_ADMIN','FD'].includes(user.role) ? [{ to: '/onboarding', icon: ClipboardDocumentListIcon, label: 'Onboarding' }] : []),
+      ]
+    },
+    {
+      label: 'Training', color: '#0ea5e9',
+      items: [
+        { to: '/training', icon: ClipboardDocumentListIcon, label: 'Training Records' },
       ]
     },
     {

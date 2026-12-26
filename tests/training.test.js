@@ -5,11 +5,11 @@ const T = require('../lib/training');
 const state = (records, key, today) => T.standing(records, today).find(s => s.course === key).state;
 
 test('a course is in date, ends soon within 8 weeks, then ended the day after its end date', () => {
-  const r = [{ course: 'first_aid', completed_on: '2026-07-31', ends_on: '2029-07-31' }];
-  assert.equal(state(r, 'first_aid', '2029-06-04'), 'ok');
-  assert.equal(state(r, 'first_aid', '2029-06-05'), 'soon');
-  assert.equal(state(r, 'first_aid', '2029-07-31'), 'soon');
-  assert.equal(state(r, 'first_aid', '2029-08-01'), 'ended');
+  const r = [{ course: 'fire_warden', completed_on: '2026-07-31', ends_on: '2029-07-31' }];
+  assert.equal(state(r, 'fire_warden', '2029-06-04'), 'ok');
+  assert.equal(state(r, 'fire_warden', '2029-06-05'), 'soon');
+  assert.equal(state(r, 'fire_warden', '2029-07-31'), 'soon');
+  assert.equal(state(r, 'fire_warden', '2029-08-01'), 'ended');
 });
 test('courses for everyone show as missing, job-only ones stay blank', () => {
   assert.equal(state([], 'health_safety'), 'missing');
@@ -47,5 +47,20 @@ test('records can be cleared only 6 years after someone inactive left', () => {
   assert.equal(can({ active: true, left_on: '2020-01-01' }, old), false);
   assert.equal(can({ active: false, left_on: null }, old), false);
   // A mistyped leaving date, with anything recent on file, clears nothing.
-  for (const recent of [{ seen_at: '2026-12-01T10:00:00Z' }, { can_do_on: '2026-12-01' }, { cancelled_at: '2026-12-01T10:00:00Z' }, { completed_on: '2026-12-01' }]) assert.equal(can({ active: false, left_on: '2016-12-26' }, old, { ...old, ...recent }), false);
+  for (const recent of [{ seen_at: '2026-12-01T10:00:00Z' }, { can_do_on: '2026-12-01' }, { cancelled_at: '2026-12-01T10:00:00Z' }, { trainee_signed_at: '2026-12-01T10:00:00Z' }, { trainee_last_signed_at: '2026-12-01T10:00:00Z' }, { redo_at: '2026-12-01T10:00:00Z' }, { completed_on: '2026-12-01' }]) assert.equal(can({ active: false, left_on: '2016-12-26' }, old, { ...old, ...recent }), false);
+});
+test('a site line that needs a document waits, then joins the last step', () => {
+  const lines = T.firstLines({ instructions: true, risk: false });
+  assert.equal(lines.length, 8);
+  assert.deepEqual(T.lastLines({ covered: lines }).length, 2);
+  assert.deepEqual(T.lastLines({ covered: T.firstLines({ instructions: true, risk: true }) }), [T.LAST_LINE]);
+});
+test('licence qualifications: a gap never reads as missing, and each licence is listed once', () => {
+  const user = { sia_licence_type: 'Door Supervisor', sia_expiry_date: '2029-05-10', sia_licence_type_2: 'Door Supervisor', sia_expiry_date_2: null };
+  const [l, ...more] = T.licenceStanding([], user, '2026-12-26');
+  assert.equal(more.length, 0);
+  assert.equal(l.qualification.state, 'nofile'); assert.equal(l.first_aid.state, 'nofile'); assert.equal(l.refresher.state, 'before');
+  assert.equal(T.licenceStanding([], user, '2028-11-10')[0].refresher.state, 'renew');
+  assert.equal(T.licenceStanding([], { sia_licence_type: 'CCTV Operator' })[0].refresher, undefined);
+  assert.deepEqual(T.licenceStanding([], { sia_licence_type: '' }), []);
 });

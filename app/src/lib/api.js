@@ -246,6 +246,7 @@ export const api = {
   training: {
     list: () => request('/api/training'),
     mine: () => request('/api/training/me'),
+    sign: (id, step) => request(`/api/training/me/${id}/sign`, { method: 'POST', body: JSON.stringify({ step, confirm: true }) }),
     get: (userId) => request(`/api/training/${userId}`),
     act: (userId, data) => request(`/api/training/${userId}`, { method: 'POST', body: JSON.stringify(data) }),
   },

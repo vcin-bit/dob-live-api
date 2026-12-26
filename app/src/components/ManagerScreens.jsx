@@ -2510,6 +2510,7 @@ function UserFormModal({ user, onClose, onSaved }) {
     { key: 'site_config', label: 'Site Config', desc: 'Documents, instructions, patrol routes' },
     { key: 'pnl', label: 'P&L', desc: 'P&L dashboard, contracts' },
     { key: 'compliance', label: 'Compliance', desc: 'Policies' },
+    { key: 'training', label: 'Training sign-off', desc: 'Operations managers only: add and sign training records' },
   ];
 
   function togglePermission(key) {

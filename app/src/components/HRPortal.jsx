@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useUser, useAuth, useSignIn, SignedIn, SignedOut } from '@clerk/clerk-react';
 import { api } from '../lib/api';
-import { MyTraining, TrainingPrivacy, TrainingPrivacyLine } from './Training';
+import { MyTraining, TrainingPrivacy, TrainingPrivacyLine, TrainingToSign } from './Training';
 
 const SIA_TYPES = ['Security Guarding','Door Supervisor','CCTV Operator','Close Protection','Vehicle Immobiliser','Key Holding'];
 
@@ -394,6 +394,7 @@ function HRAuthenticated() {
         {/* ── HOME TAB ──────────────────────────────────────────────────── */}
         {tab === 'home' && (
           <>
+            <TrainingToSign onOpen={() => setTab('training')} />
             {/* Welcome banner */}
             <div style={{background:'linear-gradient(135deg, #0b1a3e, #1a3a7a)',borderRadius:'14px',padding:'1.75rem',marginBottom:'1.25rem',color:'#fff'}}>
               <div style={{fontSize:'1.25rem',fontWeight:700,marginBottom:'0.25rem'}}>

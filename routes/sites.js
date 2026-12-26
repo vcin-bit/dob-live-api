@@ -80,6 +80,8 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN','COMPANY','OPS_MANA
 router.delete('/:id', authenticate, requireRole('SUPER_ADMIN','COMPANY','FD'), async (req, res, next) => {
   try {
     const { error } = await supabase.from('sites').delete().eq('id', req.params.id).eq('company_id', req.user.company_id);
+    // A site with records that must be kept, such as a signed induction, can't be deleted.
+    if (error?.code === '23503') return res.status(409).json({ error: 'This site has records that must be kept, so it can\'t be deleted. Mark it inactive instead.' });
     if (error) throw error;
     res.json({ success: true });
   } catch (err) { next(err); }

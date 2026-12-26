@@ -1,4 +1,5 @@
--- Training records: the course, the dates, who trained the person and who checked it. Passes
+-- Training records, SIA licence qualifications and site inductions: what was done, the dates,
+-- who trained the person and who checked it, signed by both where it matters. Passes
 -- only. Certificates, scores, fails, certificate numbers and health details are never kept here.
 -- Safe to run before the code. Until it has run, the app shows no training screens.
 
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS public.officer_training (
   company_id    uuid NOT NULL REFERENCES public.companies(id),
   user_id       uuid NOT NULL REFERENCES public.users(id),
   course        text NOT NULL,
+  site_id       uuid REFERENCES public.sites(id),   -- site inductions only
   completed_on  date NOT NULL,
   ends_on       date,
   provider      text NOT NULL CHECK (char_length(provider) BETWEEN 1 AND 80),
@@ -28,17 +30,30 @@ CREATE TABLE IF NOT EXISTS public.officer_training (
   seen_at       timestamptz NOT NULL DEFAULT now(),
   can_do_on     date,
   can_do_by     uuid REFERENCES public.users(id),
+  -- The person's own signatures, from their own login: the first part, then a site induction's
+  -- last step. covered and covered_last keep the exact lines both people signed.
+  needs_trainee boolean NOT NULL DEFAULT false,
+  trainee_signed_at      timestamptz,
+  trainee_last_signed_at timestamptz,
+  covered       text[] NOT NULL DEFAULT '{}',
+  covered_last  text[] NOT NULL DEFAULT '{}',
+  redo_at       timestamptz,
+  redo_by       uuid REFERENCES public.users(id),
   cancelled_at  timestamptz,
   cancelled_by  uuid REFERENCES public.users(id),
   CHECK (ends_on >= completed_on),
   CHECK (can_do_on >= completed_on),
   CHECK ((can_do_on IS NULL) = (can_do_by IS NULL)),
   CHECK ((cancelled_at IS NULL) = (cancelled_by IS NULL)),
+  CHECK ((redo_at IS NULL) = (redo_by IS NULL)),
+  CHECK ((course = 'site_induction') = (site_id IS NOT NULL)),
+  CHECK (trainee_last_signed_at IS NULL OR (trainee_signed_at IS NOT NULL AND can_do_on IS NOT NULL)),
   -- Nobody signs their own record.
-  CHECK (seen_by <> user_id AND can_do_by IS DISTINCT FROM user_id AND cancelled_by IS DISTINCT FROM user_id)
+  CHECK (seen_by <> user_id AND can_do_by IS DISTINCT FROM user_id AND cancelled_by IS DISTINCT FROM user_id AND redo_by IS DISTINCT FROM user_id)
 );
 CREATE INDEX IF NOT EXISTS officer_training_company ON public.officer_training (company_id, id);
-CREATE UNIQUE INDEX IF NOT EXISTS officer_training_once ON public.officer_training (user_id, course, completed_on) WHERE cancelled_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS officer_training_once ON public.officer_training
+  (user_id, course, (coalesce(site_id, '00000000-0000-0000-0000-000000000000'::uuid)), completed_on) WHERE cancelled_at IS NULL AND redo_at IS NULL;
 
 -- Who changed what, and when. user_id is empty only on the line left by a clear-out.
 CREATE TABLE IF NOT EXISTS public.officer_training_log (
@@ -69,7 +84,8 @@ BEGIN
   cutoff := (now() AT TIME ZONE 'Europe/London')::date - make_interval(years => p_years);
   IF gone IS NULL OR p_years IS NULL OR p_years < 6 OR gone > cutoff OR EXISTS (
     SELECT 1 FROM officer_training WHERE user_id = p_user AND company_id = p_company
-      AND greatest(completed_on, can_do_on, (seen_at AT TIME ZONE 'Europe/London')::date, (cancelled_at AT TIME ZONE 'Europe/London')::date) > cutoff
+      AND greatest(completed_on, can_do_on, (seen_at AT TIME ZONE 'Europe/London')::date, (cancelled_at AT TIME ZONE 'Europe/London')::date,
+        (trainee_signed_at AT TIME ZONE 'Europe/London')::date, (trainee_last_signed_at AT TIME ZONE 'Europe/London')::date, (redo_at AT TIME ZONE 'Europe/London')::date) > cutoff
   ) THEN
     RAISE EXCEPTION 'These records must still be kept' USING ERRCODE = 'P0001';
   END IF;
