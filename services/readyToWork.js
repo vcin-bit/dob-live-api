@@ -65,41 +65,32 @@ async function checkBooking(companyId, officerId, startTime) {
 
 // ── Emails to the directors ─────────────────────────────────────────────────
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const nice = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-// Which single warnings are due today for one person: [{ kind, ref_date, subject, text }]
+// Emails give a name and a link only. The dates and reasons are in DOB Live.
+const APP_URL = process.env.APP_URL || 'https://app.doblive.co.uk';
+const openLine = `<p>Open <a href="${esc(APP_URL)}">DOB Live</a>, then Personnel Files, their name and Ready to work.</p>`;
+
+// Which single warnings are due today for one person: [{ kind, ref_date, within }]
 function warningsDue(person, today = londonDate()) {
   const s = statusOf({ ...person, today });
-  const name = nameOf(person.user);
   const out = [];
   if (s.full_due_on && !s.full_passed_on && !s.overdue) {
-    const kind = today >= addDays(s.full_due_on, -7) ? 'screening_1_week' : today >= addDays(s.full_due_on, -28) ? 'screening_4_weeks' : null;
-    if (kind) out.push({ kind, ref_date: s.full_due_on, subject: `Full screening due by ${nice(s.full_due_on)}: ${name}`,
-      text: `Full screening for ${name} must be finished by ${nice(s.full_due_on)}. When it is, record "Full screening passed" in Personnel Files, under Ready to work.` });
+    if (today >= addDays(s.full_due_on, -7)) out.push({ kind: 'screening_1_week', ref_date: s.full_due_on, within: '1 week' });
+    else if (today >= addDays(s.full_due_on, -28)) out.push({ kind: 'screening_4_weeks', ref_date: s.full_due_on, within: '4 weeks' });
   }
-  if (s.licence_ends_on && s.licence_ends_on >= today && today >= addDays(s.licence_ends_on, -END_WARN_DAYS)) {
-    out.push({ kind: 'licence_8_weeks', ref_date: s.licence_ends_on, subject: `SIA licence ends ${nice(s.licence_ends_on)}: ${name}`,
-      text: `The SIA licence for ${name} ends on ${nice(s.licence_ends_on)}. The licence check in Ready to work stops counting after that day.` });
-  }
-  if (s.right_to_work_ends_on && s.right_to_work_ends_on >= today && today >= addDays(s.right_to_work_ends_on, -END_WARN_DAYS)) {
-    out.push({ kind: 'right_to_work_8_weeks', ref_date: s.right_to_work_ends_on, subject: `Right to work check needed by ${nice(s.right_to_work_ends_on)}: ${name}`,
-      text: `The right to work check for ${name} runs out on ${nice(s.right_to_work_ends_on)}. Please check it again before then and update Ready to work in Personnel Files.` });
-  }
+  const ending = d => d && d >= today && today >= addDays(d, -END_WARN_DAYS);
+  if (ending(s.licence_ends_on)) out.push({ kind: 'licence_8_weeks', ref_date: s.licence_ends_on, within: '8 weeks' });
+  if (ending(s.right_to_work_ends_on)) out.push({ kind: 'right_to_work_8_weeks', ref_date: s.right_to_work_ends_on, within: '8 weeks' });
   return out;
 }
+const warningEmail = (name, within) => ({
+  subject: `Ready to work: ${name}, ${within}`,
+  html: `<p>${esc(name)} has a check that needs finishing within ${within}.</p>${openLine}`,
+});
 
 // Mondays: everyone past their 12 week date, or with an ended licence or right to work, in one email.
 function weeklySummary(people, today = londonDate()) {
-  const lines = [];
-  for (const p of people) {
-    const s = statusOf({ ...p, today });
-    const why = [];
-    if (s.overdue) why.push(`full screening was due by ${nice(s.full_due_on)}`);
-    if (s.right_to_work_ended) why.push(`right to work check ran out ${nice(s.right_to_work_ends_on)}`);
-    if (s.licence_expired) why.push(`SIA licence ended ${nice(s.licence_ends_on)}`);
-    if (why.length) lines.push(`${nameOf(p.user)}: ${why.join(', and ')}`);
-  }
-  return lines;
+  return people.filter(p => { const s = statusOf({ ...p, today }); return s.overdue || s.right_to_work_ended || s.licence_expired; }).map(p => nameOf(p.user));
 }
 
 // Recorded before it is sent, so only one server sends it. Taken back if the email fails.
@@ -137,14 +128,14 @@ async function runReadyToWork(now = new Date()) {
     for (const p of people) {
       for (const w of warningsDue(p, today)) {
         if (already.has(`${p.user.id}|${w.kind}|${w.ref_date}`)) continue;
-        if (await sendOnce({ companyId: c.id, userId: p.user.id, kind: w.kind, ref_date: w.ref_date, to, subject: w.subject, html: `<p>${esc(w.text)}</p>` })) sent++;
+        if (await sendOnce({ companyId: c.id, userId: p.user.id, kind: w.kind, ref_date: w.ref_date, to, ...warningEmail(nameOf(p.user), w.within) })) sent++;
       }
     }
     if (new Date(`${today}T12:00:00Z`).getUTCDay() === 1 && !already.has(`null|weekly|${today}`)) {
       const lines = weeklySummary(people, today);
       if (lines.length && await sendOnce({ companyId: c.id, userId: null, kind: 'weekly', ref_date: today, to,
-        subject: `Officer screening: ${lines.length} overdue`,
-        html: `<p>These need attention:</p><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p>See Ready to work in Personnel Files.</p>` })) sent++;
+        subject: `Ready to work: ${lines.length} overdue`,
+        html: `<p>These people have a check that is overdue:</p><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>${openLine}` })) sent++;
     }
   }
   if (sent) console.log(`[ready-to-work] ${sent} sent`);

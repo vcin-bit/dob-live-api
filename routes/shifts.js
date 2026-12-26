@@ -2,6 +2,7 @@ const router = require('express').Router();
 const supabase = require('../lib/supabase');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { checkBooking } = require('../services/readyToWork');
+const { londonDate } = require('../lib/readiness');
 const { stripFinancialFields, canWriteFinancialFields, dropFinancialWrites } = require('../lib/redact');
 const { resolvePayRate } = require('../lib/resolvePayRate');
 const { findApprovedLeave } = require('../lib/leave');
@@ -202,7 +203,7 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
     // another shift of theirs. Only checked when the officer or times actually change, so other
     // edits to a shift (including one that already overlaps) still save.
     if ('officer_id' in updates || 'start_time' in updates || 'end_time' in updates) {
-      const { data: current } = await supabase.from('shifts').select('officer_id, site_id, start_time, end_time')
+      const { data: current } = await supabase.from('shifts').select('officer_id, site_id, start_time, end_time, status')
         .eq('id', req.params.id).eq('company_id', req.user.company_id).single();
       if (current) {
         const officerId = 'officer_id' in updates ? updates.officer_id : current.officer_id;
@@ -216,8 +217,10 @@ router.patch('/:id', authenticate, requireRole('SUPER_ADMIN', 'COMPANY', 'OPS_MA
             || await shiftClash(req.user.company_id, officerId, siteId, startTime, endTime, req.params.id);
           if (clash) return res.status(409).json({ error: clash });
         }
-        // Moving a shift to someone else counts as giving them a shift.
-        if (officerId && officerId !== current.officer_id) {
+        // Moving a shift to someone else, or to another day, counts as giving them a shift.
+        // A change of time on the same day doesn't, nor does anything on a shift being worked now.
+        const newDay = current.status !== 'ACTIVE' && londonDate(startTime) !== londonDate(current.start_time);
+        if (officerId && (officerId !== current.officer_id || newDay)) {
           const readiness = await checkBooking(req.user.company_id, officerId, startTime);
           if (readiness.block) return res.status(409).json({ error: readiness.block });
         }
