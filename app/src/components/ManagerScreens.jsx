@@ -1,3 +1,4 @@
+import { NoLocationNote } from './NoLocationNote';
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation, useParams, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
@@ -1535,7 +1536,10 @@ function PatrolDetailModal({ log, onClose }) {
         ) : !session ? (
           <div style={{padding:'1rem',background:'var(--surface-2)',borderRadius:'8px',color:'var(--text-3)',fontSize:'0.875rem',marginBottom:'1rem'}}>No session data found for this patrol.</div>
         ) : (
-          <div ref={mapRef} style={{width:'100%',height:'350px',borderRadius:'8px',border:'1px solid var(--border)',marginBottom:'1rem'}} />
+          <>
+            <NoLocationNote session={session} />
+            <div ref={mapRef} style={{width:'100%',height:'350px',borderRadius:'8px',border:'1px solid var(--border)',marginBottom:'1rem'}} />
+          </>
         )}
 
         {/* Checkpoints */}
@@ -3539,6 +3543,7 @@ function PatrolSessionModal({ session, onClose }) {
         </div>
 
         {/* Map */}
+        <NoLocationNote session={session} />
         <div ref={mapRef} style={{width:'100%',height:'320px',borderRadius:'8px',border:'1px solid var(--border)',marginBottom:'1rem'}} />
 
         {/* Checkpoints */}

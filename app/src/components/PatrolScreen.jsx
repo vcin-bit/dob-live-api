@@ -1,3 +1,4 @@
+import { NoLocationNote } from './NoLocationNote';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -1620,6 +1621,7 @@ function OfficerPatrolModal({ session, onClose }) {
           <div style={{fontSize:'15px',fontWeight:700,color:'#fff'}}>Patrol Route</div>
           <button onClick={onClose} style={{background:'rgba(255,255,255,0.1)',border:'none',color:'#fff',width:32,height:32,borderRadius:'50%',fontSize:'1.25rem',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>×</button>
         </div>
+        <NoLocationNote session={session} style={{ color:'#fff', margin:'0.75rem 1.25rem' }} />
         <div ref={mapRef} style={{width:'100%',height:'300px',flexShrink:0}} />
         {checkpoints.length > 0 && (
           <div style={{overflowY:'auto',padding:'0.75rem 1.25rem 1.5rem'}}>
