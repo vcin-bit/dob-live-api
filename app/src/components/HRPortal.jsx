@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useUser, useAuth, useSignIn, SignedIn, SignedOut } from '@clerk/clerk-react';
 import { api } from '../lib/api';
+import { MyTraining, TrainingPrivacy } from './Training';
 
 const SIA_TYPES = ['Security Guarding','Door Supervisor','CCTV Operator','Close Protection','Vehicle Immobiliser','Key Holding'];
 
@@ -1035,18 +1036,7 @@ function HRAuthenticated() {
         {tab === 'updates' && <HRUpdatesTab />}
 
         {/* ── TRAINING TAB ───────────────────────────────────────────── */}
-        {tab === 'training' && (
-          <div style={{padding:'2rem',textAlign:'center'}}>
-            <div style={{fontSize:'2.5rem',marginBottom:'1rem'}}>🎓</div>
-            <h2 style={{fontSize:'1.25rem',fontWeight:700,color:'#111827',margin:'0 0 0.5rem'}}>Training & Development</h2>
-            <p style={{fontSize:'0.875rem',color:'#6b7280',lineHeight:1.6,maxWidth:'400px',margin:'0 auto 1.5rem'}}>
-              Courses, certifications, and professional development resources for security professionals. Coming soon.
-            </p>
-            <div style={{display:'inline-block',padding:'0.5rem 1.25rem',background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:'20px',fontSize:'0.8125rem',fontWeight:600,color:'#1a52a8'}}>
-              Coming Soon
-            </div>
-          </div>
-        )}
+        {tab === 'training' && <MyTraining />}
 
         {/* ── RESOURCES TAB ──────────────────────────────────────────── */}
         {tab === 'resources' && (
@@ -1112,6 +1102,8 @@ function HRAuthenticated() {
                 </div>
               ))}
             </div>
+
+            <TrainingPrivacy style={S.section} titleStyle={S.sectionTitle} />
 
             <div style={{background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:'8px',padding:'0.875rem',fontSize:'0.8125rem',color:'#475569',lineHeight:1.5}}>
               To exercise any of these rights or raise a concern, contact your line manager or email your company's data controller. All requests will be actioned within 30 calendar days.

@@ -1,0 +1,2 @@
+import{r,_ as t}from"./main-0c2749de.js";import"./index-03a8f324.js";import"./api-7e786aa0.js";import"./imageUtils-0798941e.js";import"./HRPortal-3f27d015.js";const n=r("App",{web:()=>t(()=>import("./web-3f480ffb.js"),["assets/web-3f480ffb.js","assets/main-0c2749de.js","assets/index-03a8f324.js","assets/index-c65821c0.css","assets/api-7e786aa0.js","assets/imageUtils-0798941e.js","assets/HRPortal-3f27d015.js"]).then(p=>new p.AppWeb)});export{n as App};
+//# sourceMappingURL=index-2fb0a6bf.js.map

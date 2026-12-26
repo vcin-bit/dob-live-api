@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { TrainingRecord } from './Training';
 
 const VETTING_STATUSES = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETE', 'EXPIRED'];
 const STATUS_COLORS = { NOT_STARTED: '#9ca3af', IN_PROGRESS: '#f59e0b', COMPLETE: '#16a34a', EXPIRED: '#dc2626' };
@@ -583,7 +584,7 @@ function PersonnelFile({ userId, officers, onBack, currentUser }) {
         )}
 
         {/* ── TRAINING & COMPLIANCE ─────────────────────────── */}
-        {tab === 'training' && <TrainingComplianceTab userId={userId} />}
+        {tab === 'training' && <><TrainingRecord userId={userId} /><TrainingComplianceTab userId={userId} /></>}
 
         {/* ── ID CARD ──────────────────────────────────────────── */}
         {tab === 'idcard' && <IDCardTab userId={userId} user={currentUser} />}

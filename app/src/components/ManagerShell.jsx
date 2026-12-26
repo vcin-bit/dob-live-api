@@ -17,6 +17,7 @@ import { ControlRoomScreen } from './ControlRoomScreen';
 import DocumentControl from './DocumentControl';
 import { ManagerUpdatesPanel } from './CompanyUpdates';
 import { PersonnelFilesScreen } from './PersonnelFiles';
+import { TrainingScreen } from './Training';
 import ComplianceDashboard from './ComplianceDashboard';
 import { OnboardingScreen } from './OnboardingScreen';
 import ComplianceCriterionDetail from './ComplianceCriterionDetail';
@@ -75,6 +76,7 @@ function ManagerApp({ user }) {
           <Route path="/contracts"   element={<ContractsScreen user={user} />} />
           <Route path="/updates"     element={<div className="page-content"><ManagerUpdatesPanel /></div>} />
           <Route path="/personnel"  element={<PersonnelFilesScreen user={user} />} />
+          <Route path="/training"  element={<TrainingScreen />} />
           <Route path="/compliance" element={<ComplianceDashboard user={user} />} />
           <Route path="/compliance/criteria/:criterionId" element={<ComplianceCriterionDetail user={user} />} />
           <Route path="/site-checks" element={<SiteChecksScreen />} />
@@ -220,6 +222,7 @@ function ManagerSidebar({ user, open, onClose }) {
       items: [
         { to: '/team',      icon: UsersIcon,                 label: 'Team' },
         { to: '/personnel', icon: DocumentTextIcon,          label: 'Personnel Files' },
+        { to: '/training',  icon: ClipboardDocumentListIcon, label: 'Training' },
         { to: '/rates',     icon: ChartBarIcon,              label: 'Pay Rates' },
         { to: '/updates',   icon: DocumentTextIcon,          label: 'Company Updates', badge: commentCount || null },
         ...(['SUPER_ADMIN','FD'].includes(user.role) ? [{ to: '/onboarding', icon: ClipboardDocumentListIcon, label: 'Onboarding' }] : []),

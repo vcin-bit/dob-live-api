@@ -1,0 +1,47 @@
+// Runs without a network or database: node --test tests/training.test.js
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const T = require('../lib/training');
+const state = (records, key, today) => T.standing(records, today).find(s => s.course === key).state;
+
+test('a course is in date, ends soon within 8 weeks, then ended the day after its end date', () => {
+  const r = [{ course: 'first_aid', completed_on: '2026-07-31', ends_on: '2029-07-31' }];
+  assert.equal(state(r, 'first_aid', '2029-06-04'), 'ok');
+  assert.equal(state(r, 'first_aid', '2029-06-05'), 'soon');
+  assert.equal(state(r, 'first_aid', '2029-07-31'), 'soon');
+  assert.equal(state(r, 'first_aid', '2029-08-01'), 'ended');
+});
+test('courses for everyone show as missing, job-only ones stay blank', () => {
+  assert.equal(state([], 'health_safety'), 'missing');
+  assert.equal(state([], 'fire_warden'), 'none');
+  assert.equal(state([{ course: 'health_safety', completed_on: '2026-01-01', cancelled_at: 'x' }], 'health_safety'), 'missing');
+});
+test('the newest pass counts, in any order', () => {
+  const old = { course: 'act_awareness', completed_on: '2025-01-01', ends_on: '2026-01-01', can_do_on: '2025-02-01' }, now = { course: 'act_awareness', completed_on: '2026-12-01', ends_on: '2027-12-01' };
+  for (const r of [[old, now], [now, old]]) {
+    const s = T.standing(r, '2026-12-26').find(x => x.course === 'act_awareness');
+    assert.equal(s.state, 'ok'); assert.equal(s.can_do, false);
+  }
+});
+test('months are added to the same day, or the last day of a shorter month', () => {
+  assert.equal(T.addMonths('2026-07-31', 36), '2029-07-31');
+  assert.equal(T.addMonths('2024-02-29', 12), '2025-02-28');
+  assert.equal(T.addMonths('2026-12-31', 2), '2027-02-28');
+});
+test('impossible dates are refused', () => {
+  for (const d of ['2026-02-30', '2026-13-01', '', null, ['2026-01-01'], '2026-1-1']) assert.equal(T.isDate(d), false);
+  assert.equal(T.isDate('2024-02-29'), true);
+});
+test('one person with two logins counts as the same person', () => {
+  const a = { id: '1', first_name: 'Sam ', last_name: 'Example', phone: '07700 900001' };
+  assert.equal(T.samePerson(a, { id: '2', first_name: 'sam', last_name: 'EXAMPLE' }), true);
+  assert.equal(T.samePerson(a, { id: '2', first_name: 'Samuel', last_name: 'Example', phone: '+447700900001' }), true);
+  assert.equal(T.samePerson(a, { id: '2', first_name: 'Jo', last_name: 'Example', phone: '07700 900002' }), false);
+  assert.equal(T.samePerson({ id: '1' }, { id: '2' }), false);
+});
+test('records can be cleared only 6 years after someone inactive left', () => {
+  assert.equal(T.canClear({ active: false, left_on: '2020-12-26' }, '2026-12-26'), true);
+  assert.equal(T.canClear({ active: false, left_on: '2020-12-27' }, '2026-12-26'), false);
+  assert.equal(T.canClear({ active: true, left_on: '2020-01-01' }, '2026-12-26'), false);
+  assert.equal(T.canClear({ active: false, left_on: null }, '2026-12-26'), false);
+});

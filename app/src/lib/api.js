@@ -243,6 +243,13 @@ export const api = {
   },
 
   // Company Updates
+  training: {
+    list: () => request('/api/training'),
+    mine: () => request('/api/training/me'),
+    get: (userId) => request(`/api/training/${userId}`),
+    act: (userId, data) => request(`/api/training/${userId}`, { method: 'POST', body: JSON.stringify(data) }),
+  },
+
   personnel: {
     get: (userId) => request(`/api/personnel/${userId}`),
     addEmployment: (userId, data) => request(`/api/personnel/${userId}/employment`, { method: 'POST', body: JSON.stringify(data) }),
