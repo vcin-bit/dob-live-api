@@ -51,7 +51,8 @@ async function loadSites(companyId) {
   const [sites, instructions, risks] = await Promise.all([
     supabase.from('sites').select('id, name').eq('company_id', companyId).order('name').then(must),
     supabase.from('site_assignment_instructions').select('site_id').eq('company_id', companyId).eq('status', 'published').then(must),
-    supabase.from('risk_assessments').select('site_id').eq('company_id', companyId).eq('status', 'approved').then(must),
+    supabase.from('risk_assessments').select('site_id').eq('company_id', companyId).eq('status', 'approved')
+      .or(`expiry_date.is.null,expiry_date.gte.${T.londonDate()}`).then(must),
   ]);
   const has = rows => new Set(rows.map(r => r.site_id));
   const withInstructions = has(instructions), withRisk = has(risks);
