@@ -26,7 +26,7 @@ stub('../lib/supabase', { from: table => {
       return { data: table === 'shifts' ? [{ ...shift }] : [...logged], error: null };
     }).then(ok, bad),
   };
-  for (const f of ['select', 'gte', 'order', 'limit']) q[f] = () => q;
+  for (const f of ['select', 'in', 'gte', 'order', 'limit']) q[f] = () => q;
   return q;
 } });
 stub('../middleware/auth', { authenticate: (req, res, next) => next(), requireRole: () => (req, res, next) => next() });
@@ -147,4 +147,32 @@ test('an officer with no phone number still gets the email', async () => {
 });
 test('no officer email: every other step is as before', async () => {
   await run(5); assert.deepEqual(sent, [['text', OFFICER]]); assert.equal(emails.length, 0);
+});
+
+test('after an SOS the officer is not emailed, texted or rung, and control is still told at 20 minutes', async () => {
+  shift.officer.email = 'officer@example.test';
+  logged.push({ occurred_at: new Date().toISOString(), log_type: 'EMERGENCY', type_data: { panic: true } });
+  for (const late of [5, 10, 15]) { await run(late); assert.deepEqual(sent, [], `${late} minutes`); }
+  assert.equal(emails.length, 0);
+  await run(20); assert.deepEqual(sent, [['text', CONTROL], ['call', CONTROL]]);
+  assert.match(texts[0], /pressed SOS earlier, so their phone has been kept quiet/);
+  assert.doesNotMatch(texts[0], /contact attempts failed/);
+  await run(25); assert.deepEqual(sent, []);
+});
+test('an SOS part way through the steps stops the next call', async () => {
+  await run(5); assert.deepEqual(sent, [['text', OFFICER]]);
+  logged.push({ occurred_at: new Date().toISOString(), log_type: 'EMERGENCY', type_data: { panic: true } });
+  await run(10); assert.deepEqual(sent, []);
+  await run(20); assert.deepEqual(sent, [['text', CONTROL], ['call', CONTROL]]);
+});
+test('a safety check after the SOS brings the texts back', async () => {
+  const { sosSinceLastCheck } = require('../services/sosQuiet');
+  const at = (mins, type_data) => ({ occurred_at: new Date(Date.now() - mins * 60000).toISOString(), type_data });
+  assert.equal(sosSinceLastCheck([at(70, { check_call: true }), at(80, { panic: true })]), false);
+  assert.equal(sosSinceLastCheck([at(70, { panic: true }), at(80, { check_call: true })]), true);
+  assert.equal(sosSinceLastCheck([at(60, { missed_check: true }), at(70, { panic: true })]), true);
+  assert.equal(sosSinceLastCheck([]), false);
+  shift.checked_in_at = null; shift.start_time = new Date(Date.now() - 300 * 60000).toISOString();
+  logged.push(at(66, { check_call: true }), at(80, { panic: true }));
+  await runSafetyChecks(); assert.deepEqual(sent, [['text', OFFICER]]);
 });

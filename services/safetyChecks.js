@@ -5,6 +5,7 @@
 // anything is sent, so two runs at the same moment can never send the same alert twice.
 const supabase = require('../lib/supabase');
 const { sendEmail } = require('./notifications');
+const { sosSinceLastCheck, isRealCheck } = require('./sosQuiet');
 
 const ESCALATION_PHONE = process.env.ESCALATION_PHONE_1 || '+447587865219';
 const OFFICE_EMAIL = process.env.CONTROL_OFFICE_EMAIL || 'david@risksecured.co.uk';
@@ -80,11 +81,11 @@ async function checkShift(shift, now, twilio, results) {
     .from('occurrence_logs')
     .select('occurred_at, type_data')
     .eq('officer_id', shift.officer.id)
-    .eq('log_type', 'WELFARE_CHECK')
+    .in('log_type', ['WELFARE_CHECK', 'EMERGENCY'])
     .gte('occurred_at', shiftStart.toISOString())
     .order('occurred_at', { ascending: false })
-    .limit(20));
-  const lastCheck = (lastChecks || []).find(l => l.type_data?.check_call === true && !l.type_data?.missed_check);
+    .limit(40));
+  const lastCheck = (lastChecks || []).find(isRealCheck);
   const minsSinceLastCheck = (now - (lastCheck ? new Date(lastCheck.occurred_at) : shiftStart)) / 60000;
 
   if (minsSinceLastCheck < 60) {
@@ -96,27 +97,30 @@ async function checkShift(shift, now, twilio, results) {
   const minsOverdue = Math.floor(minsSinceLastCheck - 60);
   results.overdue++;
   const sinceLastStep = shift.last_safety_alert_at ? now - new Date(shift.last_safety_alert_at) : Infinity;
+  // After an SOS a text, call or email could give away an officer who is hiding. Only control is told.
+  const afterSos = sosSinceLastCheck(lastChecks);
+  const canRing = twilio && officerPhone && !afterSos;
   const tooSoon = level > 0 && sinceLastStep < STEP_GAP_MS;
 
   // A free nudge as soon as the check is due, before any paid text. It is never waited for and its
   // failure is never reported as a fault, so it can't hold up or change the alerts below.
   const dueSince = +(lastCheck ? new Date(lastCheck.occurred_at) : shiftStart);
-  if (shift.officer.email && minsOverdue < 20 && level < 4 && emailed.get(shift.id) !== dueSince) {
+  if (shift.officer.email && !afterSos && minsOverdue < 20 && level < 4 && emailed.get(shift.id) !== dueSince) {
     emailed.set(shift.id, dueSince);
     attempt('email to officer', async () => {
       if (await sendEmail({ to: shift.officer.email, subject: 'Your safety check is due now', html: DUE_EMAIL }) !== true) throw new Error('not sent');
     }).then(ok => { if (!ok && emailed.get(shift.id) === dueSince) emailed.delete(shift.id); }); // the next pass tries again
   }
 
-  if (minsOverdue >= 5 && level < 1 && twilio && officerPhone) {
+  if (minsOverdue >= 5 && level < 1 && canRing) {
     if (!await claim(shift, 1, at)) return;
     await attempt('text to officer', () => sms(twilio, officerPhone, `Risk Secured NCC: ${officerName}, your safety check is overdue. Please open the DOB Live app and complete your safety check now.`));
     results.alerts++;
-  } else if (minsOverdue >= 10 && level < 2 && twilio && officerPhone) {
+  } else if (minsOverdue >= 10 && level < 2 && canRing) {
     if (tooSoon || !await claim(shift, 2, at)) return;
     await attempt('call to officer', () => call(twilio, officerPhone, `This is Risk Secured national command centre. ${officerName}, your safety check is ${minsOverdue} minutes overdue. Please open the DOB Live app and complete your safety check immediately.`));
     results.alerts++;
-  } else if (minsOverdue >= 15 && level < 3 && twilio && officerPhone) {
+  } else if (minsOverdue >= 15 && level < 3 && canRing) {
     if (tooSoon || !await claim(shift, 3, at)) return;
     await attempt('second call to officer', () => call(twilio, officerPhone, `This is Risk Secured national command centre. Final attempt. ${officerName}, your safety check is now ${minsOverdue} minutes overdue. If you do not respond, your manager will be contacted immediately.`));
     results.alerts++;
@@ -129,11 +133,13 @@ async function checkShift(shift, now, twilio, results) {
       if (receipt) { told.delete(shift.id); owed.delete(shift.id); return; }
       if (!owed.has(shift.id) && sinceLastStep < UNSENT_AFTER_MS) return;
     }
-    await escalateToControl(shift, { now, at, twilio, officerName, siteName, minsOverdue, results });
+    await escalateToControl(shift, { now, at, twilio, officerName, siteName, minsOverdue, afterSos, results });
   }
 }
 
-async function escalateToControl(shift, { now, at, twilio, officerName, siteName, minsOverdue, results }) {
+async function escalateToControl(shift, { now, at, twilio, officerName, siteName, minsOverdue, afterSos, results }) {
+  const tried = afterSos ? 'They pressed SOS earlier, so their phone has been kept quiet.' : '3 contact attempts failed.';
+  const triedAloud = afterSos ? 'They pressed S O S earlier, so their phone has been kept quiet.' : 'Three contact attempts have failed.';
   if (!twilio) throw new Error('control not told: texts and calls are not set up');
 
   // Telling control twice is better than not at all: if the claim fails we can't know whether it
@@ -142,8 +148,8 @@ async function escalateToControl(shift, { now, at, twilio, officerName, siteName
   try { if (!await claim(shift, 4, at)) return; } catch (e) { claimError = e; }
 
   if (now - (told.get(shift.id) || 0) >= REPEAT_WARNING_MS) {
-    const texted = await attempt('text to control', () => sms(twilio, ESCALATION_PHONE, `Risk Secured NCC ALERT: ${officerName} at ${siteName} — safety check ${minsOverdue} mins overdue. 3 contact attempts failed. Immediate welfare check required.`));
-    const called = await attempt('call to control', () => call(twilio, ESCALATION_PHONE, `This is Risk Secured emergency national command centre. Officer ${officerName} at ${siteName} has failed to make their scheduled safety check. ${minsOverdue} minutes overdue. Three contact attempts have failed. Immediate welfare check required. Repeating. Officer ${officerName} at ${siteName}. Immediate action required.`));
+    const texted = await attempt('text to control', () => sms(twilio, ESCALATION_PHONE, `Risk Secured NCC ALERT: ${officerName} at ${siteName} — safety check ${minsOverdue} mins overdue. ${tried} Immediate welfare check required.`));
+    const called = await attempt('call to control', () => call(twilio, ESCALATION_PHONE, `This is Risk Secured emergency national command centre. Officer ${officerName} at ${siteName} has failed to make their scheduled safety check. ${minsOverdue} minutes overdue. ${triedAloud} Immediate welfare check required. Repeating. Officer ${officerName} at ${siteName}. Immediate action required.`));
     if (!texted && !called) {
       owed.add(shift.id); // the next try sends it, without waiting
       throw new Error('control not told: text and call both failed');
@@ -158,7 +164,7 @@ async function escalateToControl(shift, { now, at, twilio, officerName, siteName
     site_id: shift.site_id, shift_id: shift.id,
     officer_id: shift.officer.id, log_type: 'WELFARE_CHECK',
     title: `⚠ Missed Safety Check — ${officerName}`,
-    description: `Officer safety check overdue by ${minsOverdue} minutes. 3 contact attempts failed. Escalated to control.`,
+    description: `Officer safety check overdue by ${minsOverdue} minutes. ${tried} Escalated to control.`,
     occurred_at: at,
     type_data: { missed_check: true, minutes_overdue: minsOverdue, auto_escalated: true },
   }));

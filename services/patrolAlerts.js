@@ -7,6 +7,7 @@
 // going out twice. If still no patrol is done, the text goes again after another full gap.
 const supabase = require('../lib/supabase');
 const { toE164 } = require('./shiftReminders');
+const { sosSinceLastCheck } = require('./sosQuiet');
 
 const TICK_MS = 5 * 60 * 1000;
 const MIN = 60 * 1000;
@@ -85,6 +86,12 @@ async function runPatrolAlerts(now = new Date()) {
       for (const shift of onDuty) {
         const to = toE164(shift.officer?.phone);
         if (!to || now - new Date(shift.checked_in_at || shift.start_time) < SETTLE_IN_MINS * MIN) continue;
+        const recent = await rows('read safety logs', supabase.from('occurrence_logs')
+          .select('occurred_at, type_data')
+          .eq('officer_id', shift.officer.id).in('log_type', ['WELFARE_CHECK', 'EMERGENCY'])
+          .gte('occurred_at', new Date(shift.checked_in_at || shift.start_time).toISOString())
+          .order('occurred_at', { ascending: false }).limit(40));
+        if (sosSinceLastCheck(recent)) continue;
         const body = alertText({ firstName: shift.officer.first_name, siteName: playbook.site?.name, status });
         // Record first: the unique key means only one process ever sends this one
         const { data: saved, error } = await supabase.from('patrol_alerts')

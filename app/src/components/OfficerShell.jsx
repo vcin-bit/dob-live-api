@@ -507,7 +507,7 @@ function OfficerApp({ user }) {
           />
         } />
         <Route path="/instructions" element={<OfficerInstructionsScreen user={user} site={selectedSite} />} />
-        <Route path="/patrol"   element={<PatrolScreen user={user} site={selectedSite} shift={activeShift} onPatrolEnded={() => setLastPatrolTime(new Date().toISOString())} />} />
+        <Route path="/patrol"   element={<PatrolScreen user={user} site={selectedSite} shift={activeShift} sosQuiet={safety.sosQuiet} onPatrolEnded={() => setLastPatrolTime(new Date().toISOString())} />} />
         <Route path="/patrol-history" element={<PatrolHistoryOfficerScreen user={user} site={selectedSite} />} />
         <Route path="/handover" element={<HandoverScreen user={user} site={selectedSite} shift={activeShift} onShiftEnded={() => { setActiveShift(null); signOut(); }} />} />
         <Route path="/visitors" element={<OfficerVisitorsScreen site={selectedSite} />} />

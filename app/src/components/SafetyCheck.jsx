@@ -31,7 +31,7 @@ function wakeAudio() {
 
 // Stops anything sounding now, and drops the player so nothing is left to finish on the next tap.
 function stopSound() {
-  try { navigator.vibrate?.(0); } catch {}
+  try { navigator.vibrate?.(0); window.speechSynthesis?.cancel(); } catch {}
   try { audio?.close().catch(() => {}); } catch {}
   audio = null;
 }
@@ -117,7 +117,7 @@ export function useSafetyCheck(user, shift) {
   return {
     minsLeft: known ? Math.max(0, Math.ceil(left)) : null,
     minsLate: due ? Math.floor(-left) : 0,
-    warning, due, quiet, open,
+    warning, due, quiet, open, sosQuiet,
     start: () => { setNow(Date.now()); setTypedAt(Date.now()); setOpen(true); },
     typed: () => { setNow(Date.now()); setTypedAt(Date.now()); },
     close: () => setOpen(false),

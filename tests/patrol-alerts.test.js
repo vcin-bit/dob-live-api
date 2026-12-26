@@ -22,7 +22,7 @@ stub('../lib/supabase', { from: table => {
       return { data: hit, error: null };
     }).then(ok, bad),
   };
-  for (const f of ['select', 'gte', 'order', 'limit']) q[f] = () => q;
+  for (const f of ['select', 'in', 'gte', 'order', 'limit']) q[f] = () => q;
   return q;
 } });
 stub('twilio', () => ({ messages: { create: async m => { if (textsDown) throw new Error('down'); texts.push(m); } } }));
@@ -37,7 +37,7 @@ beforeEach(() => {
   const shift = (id, phone) => ({ id: `sh-${id}`, site_id: 's', company_id: 'c', status: 'ACTIVE', start_time: iso(0), checked_in_at: iso(0), officer: { id, first_name: id, phone } });
   db = {
     site_playbooks: [{ site_id: 's', company_id: 'c', patrol_frequency_hours: '1.5', patrol_min_minutes: 15, patrol_short_ignored: true, patrol_alerts_enabled: true, site: { name: 'Example Park' } }],
-    shifts: [shift('Ann', '07000000001'), shift('Bob', '07000000002')], patrol_sessions: [], patrol_alerts: [],
+    shifts: [shift('Ann', '07000000001'), shift('Bob', '07000000002')], patrol_sessions: [], patrol_alerts: [], occurrence_logs: [],
   };
 });
 
@@ -115,4 +115,12 @@ test('unless short ones are ignored, any patrol of a minute or more resets the c
   await runPatrolAlerts(at(177)); assert.equal(texts.length, 0);
   await runPatrolAlerts(at(178)); assert.equal(texts.length, 2);
   assert.match(texts[0].body, /It must last at least 15 minutes/); assert.doesNotMatch(texts[0].body, /doesn't count/);
+});
+
+test('an officer who pressed SOS is not texted about patrols until their next safety check', async () => {
+  patrol(10, 30);
+  db.occurrence_logs.push({ officer_id: 'Ann', occurred_at: iso(100), type_data: { panic: true } });
+  await runPatrolAlerts(at(120)); assert.deepEqual(texts.map(t => t.to), ['+447000000002']);
+  db.occurrence_logs.push({ officer_id: 'Ann', occurred_at: iso(121), type_data: { check_call: true } });
+  await runPatrolAlerts(at(125)); assert.deepEqual(texts.map(t => t.to), ['+447000000002', '+447000000001']);
 });

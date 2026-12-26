@@ -106,7 +106,7 @@ function sayAloud(text, { delay = 0 } = {}) {
 const ARRIVED_TONES = [[660, 0.16], [880, 0.28]];
 const CRITICAL_TONES = [[988, 0.22], [740, 0.22], [988, 0.22], [740, 0.22], [988, 0.4]];
 
-export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
+export default function PatrolScreen({ user, site, shift, sosQuiet, onPatrolEnded }) {
   const navigate = useNavigate();
   const watchRef = useRef(null);
 
@@ -233,7 +233,8 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
     const on = !soundOn;
     setSoundOn(on); soundOnRef.current = on;
     try { localStorage.setItem(SOUND_KEY, on ? 'on' : 'off'); } catch {}
-    if (on) { unlockPatrolSound(); playTones(ARRIVED_TONES); sayAloud('Patrol guidance is on.', { delay: 500 }); }
+    if (on && sosQuiet) unlockPatrolSound();
+    else if (on) { unlockPatrolSound(); playTones(ARRIVED_TONES); sayAloud('Patrol guidance is on.', { delay: 500 }); }
     else { try { window.speechSynthesis?.cancel(); } catch {} }
   }
 
@@ -537,7 +538,7 @@ export default function PatrolScreen({ user, site, shift, onPatrolEnded }) {
   useEffect(() => {
     if (!patrolStarted || !isNamedRoute || !checkpoints.length) return;
     const said = announcedRef.current;
-    const speak = soundOnRef.current;
+    const speak = soundOnRef.current && !sosQuiet; // silent after an SOS until the next safety check
     if (!nextCp) {
       if (!said.finished) {
         said.finished = true;
